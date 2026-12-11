@@ -54,6 +54,8 @@ interface Contract {
     annex_rules?: AnnexRule[]
     font_family?: string | null
     font_size?: number | null
+    /** Company contracts: AUTO or VDI candidates only; null = both. */
+    work_status?: "auto" | "vdi" | null
     order: number
 }
 
@@ -84,11 +86,16 @@ interface FormField {
 }
 
 interface FormContractManagerProps {
-    formId: string
+    formId?: string
     fields: FormField[]
+    /** Contracts endpoint; defaults to the form's own contracts. */
+    basePath?: string
+    /** Company contracts get their annexes from the agency offers, not from rules. */
+    hideAnnexRules?: boolean
 }
 
-export function FormContractManager({ formId, fields }: FormContractManagerProps) {
+export function FormContractManager({ formId, fields, basePath: basePathProp, hideAnnexRules = false }: FormContractManagerProps) {
+    const basePath = basePathProp ?? `/api/forms/${formId}/contracts`
     const { t } = useLanguage()
     const { toast } = useToast()
     const [contracts, setContracts] = useState<Contract[]>([])
@@ -100,20 +107,20 @@ export function FormContractManager({ formId, fields }: FormContractManagerProps
 
     const fetchContracts = useCallback(async () => {
         try {
-            const res = await axios.get(`/api/forms/${formId}/contracts`)
+            const res = await axios.get(`${basePath}`)
             setContracts(res.data)
         } catch (error) {
             console.error("Failed to fetch contracts", error)
         } finally {
             setLoading(false)
         }
-    }, [formId])
+    }, [basePath])
 
     useEffect(() => {
-        if (formId) {
+        if (basePathProp || formId) {
             fetchContracts()
         }
-    }, [formId, fetchContracts])
+    }, [basePathProp, formId, fetchContracts])
 
     useEffect(() => {
         axios.get("/api/library-documents").then(res => setLibraryDocs(res.data)).catch(() => {})
@@ -122,7 +129,7 @@ export function FormContractManager({ formId, fields }: FormContractManagerProps
     const handleLayoutSave = async (updatedMappings: PlaceholderMapping[]) => {
         if (!editingContract) return
         try {
-            const res = await axios.put(`/api/forms/${formId}/contracts/${editingContract.id}`, {
+            const res = await axios.put(`${basePath}/${editingContract.id}`, {
                 placeholders: updatedMappings
             })
             setContracts(prev => prev.map(c => c.id === editingContract.id ? res.data : c))
@@ -144,13 +151,13 @@ export function FormContractManager({ formId, fields }: FormContractManagerProps
         setUploading(true)
         try {
             if (contractId) {
-                const res = await axios.post(`/api/forms/${formId}/contracts/${contractId}?_method=PUT`, formData, {
+                const res = await axios.post(`${basePath}/${contractId}?_method=PUT`, formData, {
                     headers: { 'Content-Type': 'multipart/form-data' }
                 })
                 setContracts(prev => prev.map(c => c.id === contractId ? res.data : c))
                 toast({ title: t("forms.contracts.template_updated") })
             } else {
-                const res = await axios.post(`/api/forms/${formId}/contracts`, formData, {
+                const res = await axios.post(`${basePath}`, formData, {
                     headers: { 'Content-Type': 'multipart/form-data' }
                 })
                 setContracts(prev => [...prev, res.data])
@@ -167,7 +174,7 @@ export function FormContractManager({ formId, fields }: FormContractManagerProps
     const removeContract = async (id: number) => {
         if (!confirm(t("forms.contracts.confirm_delete"))) return
         try {
-            await axios.delete(`/api/forms/${formId}/contracts/${id}`)
+            await axios.delete(`${basePath}/${id}`)
             setContracts(prev => prev.filter(c => c.id !== id))
             toast({ title: t("forms.contracts.removed") })
         } catch (error) {
@@ -177,7 +184,7 @@ export function FormContractManager({ formId, fields }: FormContractManagerProps
 
     const updateMapping = async (contractId: number, mapping: PlaceholderMapping[]) => {
         try {
-            const res = await axios.put(`/api/forms/${formId}/contracts/${contractId}`, {
+            const res = await axios.put(`${basePath}/${contractId}`, {
                 placeholders: mapping
             })
             setContracts(prev => prev.map(c => c.id === contractId ? res.data : c))
@@ -189,7 +196,7 @@ export function FormContractManager({ formId, fields }: FormContractManagerProps
 
     const updateContractStyle = async (contractId: number, style: { font_family: string | null, font_size: number | null }) => {
         try {
-            const res = await axios.put(`/api/forms/${formId}/contracts/${contractId}`, style)
+            const res = await axios.put(`${basePath}/${contractId}`, style)
             setContracts(prev => prev.map(c => c.id === contractId ? res.data : c))
             toast({ title: t("forms.contracts.font_saved") })
         } catch (error) {
@@ -197,9 +204,19 @@ export function FormContractManager({ formId, fields }: FormContractManagerProps
         }
     }
 
+    const updateWorkStatus = async (contractId: number, workStatus: Contract["work_status"]) => {
+        try {
+            const res = await axios.put(`${basePath}/${contractId}`, { work_status: workStatus })
+            setContracts(prev => prev.map(c => c.id === contractId ? res.data : c))
+            toast({ title: t("questionnaire.work_status_saved") })
+        } catch (error) {
+            toast({ title: t("common.error"), variant: "destructive" })
+        }
+    }
+
     const updateAnnexRules = async (contractId: number, rules: AnnexRule[]) => {
         try {
-            const res = await axios.put(`/api/forms/${formId}/contracts/${contractId}`, {
+            const res = await axios.put(`${basePath}/${contractId}`, {
                 annex_rules: rules
             })
             setContracts(prev => prev.map(c => c.id === contractId ? res.data : c))
@@ -242,7 +259,8 @@ export function FormContractManager({ formId, fields }: FormContractManagerProps
                 {contracts.map(contract => (
                     <ContractItem
                         key={contract.id}
-                        formId={formId}
+                        basePath={basePath}
+                        hideAnnexRules={hideAnnexRules}
                         contract={contract}
                         formFields={fields}
                         libraryDocs={libraryDocs}
@@ -250,6 +268,7 @@ export function FormContractManager({ formId, fields }: FormContractManagerProps
                         onUpdateMapping={(mapping) => updateMapping(contract.id!, mapping)}
                         onUpdateAnnexRules={(rules) => updateAnnexRules(contract.id!, rules)}
                         onUpdateStyle={(style) => updateContractStyle(contract.id!, style)}
+                        onUpdateWorkStatus={(workStatus) => updateWorkStatus(contract.id!, workStatus)}
                         onEditLayout={() => setEditingContract(contract)}
                         onReplaceFile={(e) => handleFileUpload(e, contract.id!)}
                         uploading={uploading}
@@ -259,7 +278,7 @@ export function FormContractManager({ formId, fields }: FormContractManagerProps
 
             {editingContract && (
                 <ContractLayoutEditor
-                    fileUrl={`${axios.defaults.baseURL}/api/forms/${formId}/contracts/${editingContract.id}/template`}
+                    fileUrl={`${axios.defaults.baseURL}${basePath}/${editingContract.id}/template`}
                     mappings={editingContract.placeholders}
                     formFields={fields}
                     onSave={handleLayoutSave}
@@ -277,8 +296,9 @@ export function FormContractManager({ formId, fields }: FormContractManagerProps
     )
 }
 
-function ContractItem({ formId, contract, formFields, libraryDocs, onDelete, onUpdateMapping, onUpdateAnnexRules, onUpdateStyle, onEditLayout, onReplaceFile, uploading }: {
-    formId: string,
+function ContractItem({ basePath, hideAnnexRules, contract, formFields, libraryDocs, onDelete, onUpdateMapping, onUpdateAnnexRules, onUpdateStyle, onUpdateWorkStatus, onEditLayout, onReplaceFile, uploading }: {
+    basePath: string,
+    hideAnnexRules: boolean,
     contract: Contract,
     formFields: FormField[],
     libraryDocs: LibraryDoc[],
@@ -286,6 +306,7 @@ function ContractItem({ formId, contract, formFields, libraryDocs, onDelete, onU
     onUpdateMapping: (mapping: PlaceholderMapping[]) => void,
     onUpdateAnnexRules: (rules: AnnexRule[]) => void,
     onUpdateStyle: (style: { font_family: string | null, font_size: number | null }) => void,
+    onUpdateWorkStatus: (workStatus: Contract["work_status"]) => void,
     onEditLayout: () => void,
     onReplaceFile: (e: React.ChangeEvent<HTMLInputElement>) => void,
     uploading: boolean
@@ -368,10 +389,28 @@ function ContractItem({ formId, contract, formFields, libraryDocs, onDelete, onU
                         <CardTitle className="text-base truncate max-w-[200px]">{contract.name}</CardTitle>
                         <CardDescription className="text-xs">{t("forms.contracts.template")}</CardDescription>
                     </div>
+                    {hideAnnexRules && (
+                        // Company contracts: which candidates (AUTO / VDI) sign this template.
+                        <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                            <Select
+                                value={contract.work_status ?? "both"}
+                                onValueChange={(value) => onUpdateWorkStatus(value === "both" ? null : value as "auto" | "vdi")}
+                            >
+                                <SelectTrigger className="h-8 w-40 text-xs" aria-label={t("questionnaire.work_status")}>
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="both">{t("questionnaire.work_status_both")}</SelectItem>
+                                    <SelectItem value="auto">{t("questionnaire.status_auto")}</SelectItem>
+                                    <SelectItem value="vdi">{t("questionnaire.status_vdi")}</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                    )}
                 </div>
                 <div className="flex gap-2" onClick={(e) => e.stopPropagation()}>
                     <Button variant="outline" size="sm" className="h-8" asChild>
-                        <a href={`${axios.defaults.baseURL}/api/forms/${formId}/contracts/${contract.id}/template`} download>
+                        <a href={`${axios.defaults.baseURL}${basePath}/${contract.id}/template`} download>
                             <Upload className="h-3 w-3 mr-1 rotate-180" />
                             {t("forms.contracts.template")}
                         </a>
@@ -627,6 +666,11 @@ function ContractItem({ formId, contract, formFields, libraryDocs, onDelete, onU
                         </div>
                     </div>
 
+                    {hideAnnexRules ? (
+                        <p className="text-xs text-muted-foreground p-2 mt-4 bg-blue-50 dark:bg-blue-900/10 border border-blue-100 dark:border-blue-900/20 rounded">
+                            {t("catalog.companies.grids_from_offers")}
+                        </p>
+                    ) : (
                     <div className="space-y-2 pt-4 border-t">
                         <div className="flex items-center justify-between">
                             <Label className="text-xs uppercase font-bold text-muted-foreground">{t("forms.contracts.annexes.title")}</Label>
@@ -720,6 +764,7 @@ function ContractItem({ formId, contract, formFields, libraryDocs, onDelete, onU
                             </Button>
                         </div>
                     </div>
+                    )}
 
                     <div className="flex justify-end pt-4">
                         <Button size="sm" onClick={() => {

@@ -1,6 +1,6 @@
 "use client";
-import React, { useState, useEffect } from "react";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import React, { useState, useEffect, useMemo } from "react";
+import { useParams, useSearchParams } from "next/navigation";
 import axios from "@/lib/axios";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,9 +27,49 @@ import { useLanguage } from "@/context/language-context";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useToast } from "@/hooks/use-toast";
 
+type Values = Record<string, any>;
+
+type OfferProduct = { offer_id: number; name: string; fields?: any[] };
+type OfferGroup = {
+  company: { id: number; name: string; color: string | null };
+  products: OfferProduct[];
+};
+
+// One screen of the form. Agency links chain: personal pages, then AUTO/VDI,
+// then the offer picker, then one page per picked product that has questions.
+type Step =
+  | { key: string; kind: "fields"; title: string; fields: any[]; offerId?: number }
+  | { key: string; kind: "status"; title: string; fields: any[] }
+  | { key: string; kind: "offers"; title: string; fields: any[] };
+
+const WORK_STATUSES = ["auto", "vdi"] as const;
+
+const conditionsMet = (field: any, values: Values) =>
+  (field.conditions ?? []).every((cond: any) => {
+    if (!cond.field || !cond.operator) return true;
+    const actual = String(values[cond.field] ?? "").trim();
+    const expected = String(cond.value ?? "").trim();
+    if (cond.operator === "equals") return actual === expected;
+    if (cond.operator === "not_equals") return actual !== expected;
+    return true;
+  });
+
+const fieldPages = (fields: any[], fallbackTitle: string) => {
+  const pages = Array.from(new Set(fields.map((f) => f.page || 1))).sort(
+    (a, b) => a - b,
+  );
+  return pages.map((page) => {
+    const pageFields = fields.filter((f) => (f.page || 1) === page);
+    return {
+      page,
+      title: pageFields[0]?.page_title || fallbackTitle,
+      fields: pageFields,
+    };
+  });
+};
+
 export default function PublicFormPage() {
   const { uuid } = useParams();
-  const router = useRouter();
   const searchParams = useSearchParams();
   const previewRequested = searchParams.get("preview") === "1";
   const { toast } = useToast();
@@ -38,9 +78,14 @@ export default function PublicFormPage() {
   const [form, setForm] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [formData, setFormData] = useState<Record<string, any>>({});
+  // Personal + AUTO/VDI answers (and every answer of a standalone form).
+  const [formData, setFormData] = useState<Values>({});
   const [submitted, setSubmitted] = useState(false);
-  const [currentPage, setCurrentPage] = useState(1);
+  const [stepIndex, setStepIndex] = useState(0);
+  // Agency links only.
+  const [workStatus, setWorkStatus] = useState<string>("");
+  const [offerIds, setOfferIds] = useState<number[]>([]);
+  const [offerData, setOfferData] = useState<Record<number, Values>>({});
 
   useEffect(() => {
     const fetchForm = async () => {
@@ -49,12 +94,6 @@ export default function PublicFormPage() {
           params: previewRequested ? { preview: 1 } : undefined,
         });
         setForm(res.data);
-        // Initialize form data
-        const initial: Record<string, any> = {};
-        res.data.fields.forEach((f: any) => {
-          initial[f.name] = f.type === "checkbox_group" ? [] : "";
-        });
-        setFormData(initial);
       } catch (error) {
         console.error("Failed to load form", error);
       } finally {
@@ -65,63 +104,78 @@ export default function PublicFormPage() {
   }, [uuid, previewRequested]);
 
   const isPreview = previewRequested && !!form && form.status !== "active";
+  const isAgency = !!form?.agency;
+  const offerGroups: OfferGroup[] = form?.offers ?? [];
+  const statusFields: any[] =
+    (workStatus && form?.statuses?.[workStatus]?.fields) || [];
 
-  const pages = form
-    ? Array.from(new Set(form.fields.map((f: any) => f.page || 1))).sort(
-        (a: any, b: any) => a - b,
-      )
-    : [];
-  const isLastPage =
-    currentPage === (pages.length > 0 ? Math.max(...(pages as number[])) : 1);
-  const isFirstPage = currentPage === 1;
+  const steps = useMemo<Step[]>(() => {
+    if (!form) return [];
+    const defaultTitle = t("apply.default_step_title");
+    const list: Step[] = fieldPages(form.fields ?? [], defaultTitle).map((p) => ({
+      key: `base-${p.page}`,
+      kind: "fields",
+      title: p.title,
+      fields: p.fields,
+    }));
+    if (!isAgency) return list;
 
-  const handleInputChange = (name: string, value: any) => {
-    setFormData((prev) => ({ ...prev, [name]: value }));
-  };
-
-  const checkConditions = (field: any) => {
-    if (!field.conditions || field.conditions.length === 0) return true;
-
-    return field.conditions.every((cond: any) => {
-      if (!cond.field || !cond.operator) return true;
-
-      const fieldValue = formData[cond.field];
-
-      // Normalize values for reliable comparison
-      const val1 = String(fieldValue ?? "").trim();
-      const val2 = String(cond.value ?? "").trim();
-
-      // Debug log to help diagnose issues
-      console.log(
-        `[Form Logic] Checking field '${field.label}': Dependency '${cond.field}' (Value: '${val1}') ${cond.operator} '${val2}'`,
-      );
-
-      if (cond.operator === "equals") {
-        return val1 === val2;
-      } else if (cond.operator === "not_equals") {
-        return val1 !== val2;
+    list.push({ key: "status", kind: "status", title: t("apply.status_title"), fields: statusFields });
+    if (offerGroups.length > 0) {
+      list.push({ key: "offers", kind: "offers", title: t("apply.offers_title"), fields: [] });
+    }
+    for (const group of offerGroups) {
+      for (const product of group.products) {
+        if (!offerIds.includes(product.offer_id) || !product.fields?.length) continue;
+        list.push({
+          key: `offer-${product.offer_id}`,
+          kind: "fields",
+          title: `${group.company.name} — ${product.name}`,
+          fields: product.fields,
+          offerId: product.offer_id,
+        });
       }
+    }
+    return list;
+  }, [form, isAgency, offerGroups, offerIds, statusFields, t]);
 
-      // If unknown operator, we default to visible (true) to avoid hiding fields erroneously,
-      // but we log a warning.
-      console.warn(`[Form Logic] Unknown operator: ${cond.operator}`);
-      return true;
-    });
+  const valuesFor = (step: Step | undefined): Values =>
+    step?.kind === "fields" && step.offerId ? (offerData[step.offerId] ?? {}) : formData;
+
+  // Pages whose fields are all hidden by their conditions are skipped.
+  const visibleSteps = steps.filter(
+    (step) =>
+      step.kind !== "fields" ||
+      step.fields.some((f) => conditionsMet(f, valuesFor(step))),
+  );
+  const currentIndex = Math.min(stepIndex, Math.max(visibleSteps.length - 1, 0));
+  const step = visibleSteps[currentIndex];
+  const isFirstPage = currentIndex === 0;
+  const isLastPage = currentIndex >= visibleSteps.length - 1;
+
+  const setValue = (name: string, value: any) => {
+    if (step?.kind === "fields" && step.offerId) {
+      const offerId = step.offerId;
+      setOfferData((prev) => ({ ...prev, [offerId]: { ...prev[offerId], [name]: value } }));
+    } else {
+      setFormData((prev) => ({ ...prev, [name]: value }));
+    }
   };
 
-  const validateCurrentPage = () => {
-    const pageFields = form.fields.filter(
-      (f: any) => (f.page || 1) === currentPage,
+  const toggleOffer = (offerId: number, checked: boolean) => {
+    setOfferIds((prev) =>
+      checked ? [...prev, offerId] : prev.filter((id) => id !== offerId),
     );
-    for (const field of pageFields) {
-      // Skip validation if field is hidden by conditions
-      if (!checkConditions(field)) continue;
+  };
 
+  const validateFields = (fields: any[], values: Values) => {
+    for (const field of fields) {
+      if (!conditionsMet(field, values)) continue;
+      const value = values[field.name];
       const isEmpty =
         field.type === "checkbox_group"
-          ? !Array.isArray(formData[field.name]) ||
-            formData[field.name].length === 0
-          : !formData[field.name];
+          ? !Array.isArray(value) || value.length === 0
+          : !value;
 
       if (field.validation_rules?.required && isEmpty) {
         toast({
@@ -133,10 +187,9 @@ export default function PublicFormPage() {
       }
 
       const pattern = field.validation_rules?.pattern;
-      const value = formData[field.name];
-      if (pattern && value) {
+      if (pattern && value && typeof value === "string") {
         try {
-          if (!new RegExp(pattern).test(String(value))) {
+          if (!new RegExp(pattern).test(value)) {
             toast({
               title: t("apply.invalid_field_title").replace("{label}", field.label),
               description:
@@ -154,42 +207,81 @@ export default function PublicFormPage() {
     return true;
   };
 
-  const handleNext = () => {
-    if (validateCurrentPage()) {
-      const nextPageIndex = (pages as number[]).indexOf(currentPage) + 1;
-      if (nextPageIndex < pages.length) {
-        setCurrentPage(pages[nextPageIndex] as number);
-        window.scrollTo(0, 0);
+  const validateStep = () => {
+    if (!step) return true;
+    if (step.kind === "status") {
+      if (!workStatus) {
+        toast({ title: t("apply.status_required"), variant: "destructive" });
+        return false;
       }
+      return validateFields(statusFields, formData);
     }
+    if (step.kind === "offers") {
+      if (offerIds.length === 0) {
+        toast({ title: t("apply.offers_required"), variant: "destructive" });
+        return false;
+      }
+      return true;
+    }
+    return validateFields(step.fields, valuesFor(step));
+  };
+
+  const handleNext = () => {
+    if (!validateStep()) return;
+    setStepIndex(currentIndex + 1);
+    window.scrollTo(0, 0);
   };
 
   const handlePrevious = () => {
-    const prevPageIndex = (pages as number[]).indexOf(currentPage) - 1;
-    if (prevPageIndex >= 0) {
-      setCurrentPage(pages[prevPageIndex] as number);
-      window.scrollTo(0, 0);
+    setStepIndex(Math.max(currentIndex - 1, 0));
+    window.scrollTo(0, 0);
+  };
+
+  const appendValues = (data: FormData, prefix: string, fields: any[], values: Values) => {
+    for (const field of fields) {
+      const value = values[field.name];
+      if (value === undefined || value === null) continue;
+      if (Array.isArray(value)) {
+        value.forEach((v) => data.append(`${prefix}[${field.name}][]`, v));
+      } else {
+        data.append(`${prefix}[${field.name}]`, value);
+      }
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isLastPage) {
+      handleNext();
+      return;
+    }
     if (isPreview) {
       toast({ title: t("apply.preview_submit_disabled") });
       return;
     }
-    if (!validateCurrentPage()) return;
+    if (!validateStep()) return;
 
     setSubmitting(true);
     try {
       const data = new FormData();
-      Object.entries(formData).forEach(([key, value]) => {
-        if (Array.isArray(value)) {
-          value.forEach((v) => data.append(`fields[${key}][]`, v));
-        } else {
-          data.append(`fields[${key}]`, value);
+      appendValues(data, "fields", form.fields ?? [], formData);
+      if (isAgency) {
+        // Only the chosen status section is sent: the other one stays out.
+        appendValues(data, "fields", statusFields, formData);
+        data.append("work_status", workStatus);
+        offerIds.forEach((id) => data.append("offer_ids[]", String(id)));
+        for (const group of offerGroups) {
+          for (const product of group.products) {
+            if (!offerIds.includes(product.offer_id)) continue;
+            appendValues(
+              data,
+              `offer_fields[${product.offer_id}]`,
+              product.fields ?? [],
+              offerData[product.offer_id] ?? {},
+            );
+          }
         }
-      });
+      }
 
       const res = await axios.post(`/api/public/forms/${uuid}/submit`, data, {
         headers: { "Content-Type": "multipart/form-data" },
@@ -253,13 +345,12 @@ export default function PublicFormPage() {
     );
   }
 
-  const currentPageFields = form.fields
-    .filter((f: any) => (f.page || 1) === currentPage)
-    .filter((f: any) => checkConditions(f));
-
-  const currentPageTitle = currentPageFields[0]?.page_title || t("apply.default_step_title");
-  const totalPagesCount = pages.length;
-  const progress = ((pages.indexOf(currentPage) + 1) / totalPagesCount) * 100;
+  const values = valuesFor(step);
+  const visibleFields = (step?.kind === "status" ? statusFields : (step?.fields ?? [])).filter(
+    (f: any) => conditionsMet(f, values),
+  );
+  const totalPagesCount = visibleSteps.length;
+  const progress = totalPagesCount ? ((currentIndex + 1) / totalPagesCount) * 100 : 100;
 
   return (
     <div className="min-h-screen bg-background py-12 px-4">
@@ -283,7 +374,6 @@ export default function PublicFormPage() {
             {t("apply.preview_banner")}
           </div>
         )}
-        {/* Progress Bar */}
         {totalPagesCount > 1 && (
           <div className="w-full bg-muted h-1.5 rounded-full overflow-hidden">
             <div
@@ -298,12 +388,12 @@ export default function PublicFormPage() {
             {totalPagesCount > 1 && (
               <p className="text-primary font-semibold text-sm mt-2 first:mt-0 uppercase tracking-wider">
                 {t("apply.step_of")
-                  .replace("{current}", String(pages.indexOf(currentPage) + 1))
+                  .replace("{current}", String(currentIndex + 1))
                   .replace("{total}", String(totalPagesCount))
-                  .replace("{title}", currentPageTitle)}
+                  .replace("{title}", step?.title ?? "")}
               </p>
             )}
-            {form.description && currentPage === 1 && (
+            {form.description && isFirstPage && (
               <CardDescription className="text-lg mt-2 first:mt-0">
                 {form.description}
               </CardDescription>
@@ -311,259 +401,74 @@ export default function PublicFormPage() {
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-6">
-              {currentPageFields.map((field: any) => (
-                <div key={field.id} className="space-y-2">
-                  <Label htmlFor={field.name}>
-                    {field.label}
-                    {field.validation_rules?.required && (
-                      <span className="text-destructive ml-1">*</span>
-                    )}
+              {step?.kind === "status" && (
+                <div className="space-y-2">
+                  <Label className="text-base font-semibold">
+                    {t("apply.status_title")} <span className="text-destructive">*</span>
                   </Label>
+                  <p className="text-sm text-muted-foreground">{t("apply.status_desc")}</p>
+                  <RadioGroup
+                    value={workStatus}
+                    onValueChange={setWorkStatus}
+                    className="grid grid-cols-2 gap-3 pt-2"
+                  >
+                    {WORK_STATUSES.map((status) => (
+                      <Label
+                        key={status}
+                        htmlFor={`work-status-${status}`}
+                        className="flex cursor-pointer items-center gap-3 rounded-lg border p-4 font-normal has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/5"
+                      >
+                        <RadioGroupItem value={status} id={`work-status-${status}`} />
+                        {t(`apply.status_${status}`)}
+                      </Label>
+                    ))}
+                  </RadioGroup>
+                </div>
+              )}
 
-                  {field.type === "textarea" ? (
-                    <div className="space-y-1">
-                      <Textarea
-                        id={field.name}
-                        required={field.validation_rules?.required}
-                        value={formData[field.name] || ""}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          if (
-                            !field.validation_rules?.max ||
-                            value.length <= field.validation_rules.max
-                          ) {
-                            handleInputChange(field.name, value);
-                          }
-                        }}
-                        placeholder={t("apply.type_placeholder").replace("{label}", field.label.toLowerCase())}
-                        maxLength={field.validation_rules?.max}
-                      />
-                      {field.validation_rules?.max && (
-                        <p className="text-xs text-muted-foreground text-right">
-                          {(formData[field.name] || "").length} /{" "}
-                          {field.validation_rules.max}
-                        </p>
-                      )}
-                    </div>
-                  ) : field.type === "select" ? (
-                    <Select
-                      value={formData[field.name] || ""}
-                      onValueChange={(val) =>
-                        handleInputChange(field.name, val)
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue
-                          placeholder={t("apply.choose_placeholder").replace("{label}", field.label.toLowerCase())}
-                        />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {field.validation_rules?.options?.map((opt: string) => (
-                          <SelectItem key={opt} value={opt}>
-                            {opt}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  ) : field.type === "radio" ? (
-                    <RadioGroup
-                      value={formData[field.name] || ""}
-                      onValueChange={(val) =>
-                        handleInputChange(field.name, val)
-                      }
-                      className="flex flex-col gap-2 pt-2"
-                    >
-                      {field.validation_rules?.options?.map((opt: string) => (
-                        <div key={opt} className="flex items-center space-x-2">
-                          <RadioGroupItem
-                            value={opt}
-                            id={`${field.name}-${opt}`}
-                          />
-                          <Label
-                            htmlFor={`${field.name}-${opt}`}
-                            className="font-normal"
-                          >
-                            {opt}
-                          </Label>
-                        </div>
-                      ))}
-                    </RadioGroup>
-                  ) : field.type === "checkbox_group" ? (
-                    <div className="flex flex-col gap-2 pt-2">
-                      {field.validation_rules?.options?.map((opt: string) => {
-                        const selected: string[] = Array.isArray(
-                          formData[field.name],
-                        )
-                          ? formData[field.name]
-                          : [];
-                        return (
-                          <div
-                            key={opt}
-                            className="flex items-center space-x-2"
-                          >
-                            <Checkbox
-                              id={`${field.name}-${opt}`}
-                              checked={selected.includes(opt)}
-                              onCheckedChange={(checked: boolean) => {
-                                const next = checked
-                                  ? [...selected, opt]
-                                  : selected.filter((v) => v !== opt);
-                                handleInputChange(field.name, next);
-                              }}
-                            />
-                            <Label
-                              htmlFor={`${field.name}-${opt}`}
-                              className="font-normal"
-                            >
-                              {opt}
-                            </Label>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : field.type === "file" ? (
-                    <div className="space-y-3">
-                      <Input
-                        id={field.name}
-                        type="file"
-                        required={field.validation_rules?.required}
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) {
-                            handleInputChange(field.name, file);
-                          }
-                        }}
-                        className="cursor-pointer"
-                        accept={
-                          field.validation_rules?.accept ||
-                          (field.name.includes("photo") ||
-                          field.name.includes("image")
-                            ? "image/*"
-                            : ".pdf,.doc,.docx")
-                        }
-                      />
-                      {formData[field.name] instanceof File && (
-                        <div className="flex items-center gap-3 p-3 border rounded-lg bg-muted/50">
-                          {formData[field.name].type.startsWith("image/") ? (
-                            <div className="h-16 w-16 rounded overflow-hidden border bg-card flex-shrink-0">
-                              <img
-                                src={URL.createObjectURL(formData[field.name])}
-                                alt={t("apply.preview_alt")}
-                                className="h-full w-full object-cover"
-                                onLoad={(e) =>
-                                  URL.revokeObjectURL(
-                                    (e.target as HTMLImageElement).src,
-                                  )
-                                }
-                              />
-                            </div>
-                          ) : (
-                            <div className="h-16 w-16 rounded border bg-card flex items-center justify-center flex-shrink-0">
-                              <FileText className="h-8 w-8 text-primary" />
-                            </div>
-                          )}
-                          <div className="flex-1 min-w-0 text-sm">
-                            <p className="font-medium truncate">
-                              {formData[field.name].name}
-                            </p>
-                            <p className="text-muted-foreground">
-                              {(formData[field.name].size / 1024).toFixed(1)} KB
-                            </p>
-                          </div>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="text-destructive"
-                            onClick={() => handleInputChange(field.name, null)}
-                          >
-                            <X className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  ) : field.type === "image" ? (
-                    <div className="space-y-3">
-                      <Input
-                        id={field.name}
-                        type="file"
-                        accept="image/*"
-                        required={field.validation_rules?.required}
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) {
-                            handleInputChange(field.name, file);
-                          }
-                        }}
-                        className="cursor-pointer"
-                      />
-                      {formData[field.name] instanceof File && (
-                        <div className="flex items-center gap-3 p-3 border rounded-lg bg-muted/50">
-                          {formData[field.name].type.startsWith("image/") ? (
-                            <div className="h-16 w-16 rounded overflow-hidden border bg-card flex-shrink-0">
-                              <img
-                                src={URL.createObjectURL(formData[field.name])}
-                                alt={t("apply.preview_alt")}
-                                className="w-full h-full object-cover"
-                              />
-                            </div>
-                          ) : (
-                            <div className="h-16 w-16 rounded border bg-muted flex items-center justify-center flex-shrink-0">
-                              <FileText className="h-8 w-8 text-primary" />
-                            </div>
-                          )}
-                          <div className="flex-1 min-w-0 text-sm">
-                            <p className="font-medium truncate">
-                              {formData[field.name].name}
-                            </p>
-                            <p className="text-muted-foreground">
-                              {(formData[field.name].size / 1024).toFixed(1)} KB
-                            </p>
-                          </div>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="text-destructive"
-                            onClick={() => handleInputChange(field.name, null)}
-                          >
-                            <X className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="space-y-1">
-                      <Input
-                        id={field.name}
-                        type={field.type}
-                        required={field.validation_rules?.required}
-                        value={formData[field.name] || ""}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          if (
-                            field.type === "text" &&
-                            field.validation_rules?.max &&
-                            value.length > field.validation_rules.max
-                          ) {
-                            return;
-                          }
-                          handleInputChange(field.name, value);
-                        }}
-                        placeholder={t("apply.type_placeholder").replace("{label}", field.label.toLowerCase())}
-                        maxLength={field.validation_rules?.max}
-                        min={field.validation_rules?.min}
-                      />
-                      {field.type === "text" && field.validation_rules?.max && (
-                        <p className="text-xs text-muted-foreground text-right">
-                          {(formData[field.name] || "").length} /{" "}
-                          {field.validation_rules.max}
-                        </p>
-                      )}
-                    </div>
-                  )}
+              {visibleFields.map((field: any) => (
+                <div key={field.id} className="space-y-2">
+                  <FieldInput field={field} values={values} setValue={setValue} />
                 </div>
               ))}
+
+              {step?.kind === "offers" && (
+                <div className="space-y-3">
+                  <p className="text-sm text-muted-foreground">
+                    {t("apply.offers_desc")}
+                  </p>
+                  {offerGroups.map((group) => (
+                    <div key={group.company.id} className="rounded-lg border">
+                      <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2">
+                        <span
+                          className="h-3 w-3 rounded-full"
+                          style={{ backgroundColor: group.company.color ?? "#3b82f6" }}
+                        />
+                        <span className="font-semibold">{group.company.name}</span>
+                      </div>
+                      <div className="space-y-2 px-4 py-3">
+                        {group.products.map((product) => {
+                          const id = `offer-${product.offer_id}`;
+                          return (
+                            <div key={product.offer_id} className="flex items-center gap-2">
+                              <Checkbox
+                                id={id}
+                                checked={offerIds.includes(product.offer_id)}
+                                onCheckedChange={(checked) =>
+                                  toggleOffer(product.offer_id, checked === true)
+                                }
+                              />
+                              <Label htmlFor={id} className="cursor-pointer font-normal">
+                                {product.name}
+                              </Label>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               <div className="flex gap-4 pt-4">
                 {!isFirstPage && (
@@ -577,8 +482,11 @@ export default function PublicFormPage() {
                   </Button>
                 )}
 
+                {/* Distinct keys: reusing one element while its type flips to
+                    "submit" mid-click would submit the form on "Next". */}
                 {isLastPage ? (
                   <Button
+                    key="submit"
                     type="submit"
                     className="flex-1 h-12 text-lg"
                     disabled={submitting}
@@ -594,6 +502,7 @@ export default function PublicFormPage() {
                   </Button>
                 ) : (
                   <Button
+                    key="next"
                     type="button"
                     className="flex-1 h-12 text-lg"
                     onClick={handleNext}
@@ -611,5 +520,270 @@ export default function PublicFormPage() {
         </Card>
       </div>
     </div>
+  );
+}
+
+function FieldInput({
+  field,
+  values,
+  setValue,
+}: {
+  field: any;
+  values: Values;
+  setValue: (name: string, value: any) => void;
+}) {
+  const { t } = useLanguage();
+  return (
+    <>
+        <Label htmlFor={field.name}>
+          {field.label}
+          {field.validation_rules?.required && (
+            <span className="text-destructive ml-1">*</span>
+          )}
+        </Label>
+
+        {field.type === "textarea" ? (
+          <div className="space-y-1">
+            <Textarea
+              id={field.name}
+              required={field.validation_rules?.required}
+              value={values[field.name] || ""}
+              onChange={(e) => {
+                const value = e.target.value;
+                if (
+                  !field.validation_rules?.max ||
+                  value.length <= field.validation_rules.max
+                ) {
+                  setValue(field.name, value);
+                }
+              }}
+              placeholder={t("apply.type_placeholder").replace("{label}", field.label.toLowerCase())}
+              maxLength={field.validation_rules?.max}
+            />
+            {field.validation_rules?.max && (
+              <p className="text-xs text-muted-foreground text-right">
+                {(values[field.name] || "").length} /{" "}
+                {field.validation_rules.max}
+              </p>
+            )}
+          </div>
+        ) : field.type === "select" ? (
+          <Select
+            value={values[field.name] || ""}
+            onValueChange={(val) =>
+              setValue(field.name, val)
+            }
+          >
+            <SelectTrigger>
+              <SelectValue
+                placeholder={t("apply.choose_placeholder").replace("{label}", field.label.toLowerCase())}
+              />
+            </SelectTrigger>
+            <SelectContent>
+              {field.validation_rules?.options?.map((opt: string) => (
+                <SelectItem key={opt} value={opt}>
+                  {opt}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : field.type === "radio" ? (
+          <RadioGroup
+            value={values[field.name] || ""}
+            onValueChange={(val) =>
+              setValue(field.name, val)
+            }
+            className="flex flex-col gap-2 pt-2"
+          >
+            {field.validation_rules?.options?.map((opt: string) => (
+              <div key={opt} className="flex items-center space-x-2">
+                <RadioGroupItem
+                  value={opt}
+                  id={`${field.name}-${opt}`}
+                />
+                <Label
+                  htmlFor={`${field.name}-${opt}`}
+                  className="font-normal"
+                >
+                  {opt}
+                </Label>
+              </div>
+            ))}
+          </RadioGroup>
+        ) : field.type === "checkbox_group" ? (
+          <div className="flex flex-col gap-2 pt-2">
+            {field.validation_rules?.options?.map((opt: string) => {
+              const selected: string[] = Array.isArray(
+                values[field.name],
+              )
+                ? values[field.name]
+                : [];
+              return (
+                <div
+                  key={opt}
+                  className="flex items-center space-x-2"
+                >
+                  <Checkbox
+                    id={`${field.name}-${opt}`}
+                    checked={selected.includes(opt)}
+                    onCheckedChange={(checked: boolean) => {
+                      const next = checked
+                        ? [...selected, opt]
+                        : selected.filter((v) => v !== opt);
+                      setValue(field.name, next);
+                    }}
+                  />
+                  <Label
+                    htmlFor={`${field.name}-${opt}`}
+                    className="font-normal"
+                  >
+                    {opt}
+                  </Label>
+                </div>
+              );
+            })}
+          </div>
+        ) : field.type === "file" ? (
+          <div className="space-y-3">
+            <Input
+              id={field.name}
+              type="file"
+              required={field.validation_rules?.required}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  setValue(field.name, file);
+                }
+              }}
+              className="cursor-pointer"
+              accept={
+                field.validation_rules?.accept ||
+                (field.name.includes("photo") ||
+                field.name.includes("image")
+                  ? "image/*"
+                  : ".pdf,.doc,.docx")
+              }
+            />
+            {values[field.name] instanceof File && (
+              <div className="flex items-center gap-3 p-3 border rounded-lg bg-muted/50">
+                {values[field.name].type.startsWith("image/") ? (
+                  <div className="h-16 w-16 rounded overflow-hidden border bg-card flex-shrink-0">
+                    <img
+                      src={URL.createObjectURL(values[field.name])}
+                      alt={t("apply.preview_alt")}
+                      className="h-full w-full object-cover"
+                      onLoad={(e) =>
+                        URL.revokeObjectURL(
+                          (e.target as HTMLImageElement).src,
+                        )
+                      }
+                    />
+                  </div>
+                ) : (
+                  <div className="h-16 w-16 rounded border bg-card flex items-center justify-center flex-shrink-0">
+                    <FileText className="h-8 w-8 text-primary" />
+                  </div>
+                )}
+                <div className="flex-1 min-w-0 text-sm">
+                  <p className="font-medium truncate">
+                    {values[field.name].name}
+                  </p>
+                  <p className="text-muted-foreground">
+                    {(values[field.name].size / 1024).toFixed(1)} KB
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="text-destructive"
+                  onClick={() => setValue(field.name, null)}
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
+          </div>
+        ) : field.type === "image" ? (
+          <div className="space-y-3">
+            <Input
+              id={field.name}
+              type="file"
+              accept="image/*"
+              required={field.validation_rules?.required}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  setValue(field.name, file);
+                }
+              }}
+              className="cursor-pointer"
+            />
+            {values[field.name] instanceof File && (
+              <div className="flex items-center gap-3 p-3 border rounded-lg bg-muted/50">
+                {values[field.name].type.startsWith("image/") ? (
+                  <div className="h-16 w-16 rounded overflow-hidden border bg-card flex-shrink-0">
+                    <img
+                      src={URL.createObjectURL(values[field.name])}
+                      alt={t("apply.preview_alt")}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                ) : (
+                  <div className="h-16 w-16 rounded border bg-muted flex items-center justify-center flex-shrink-0">
+                    <FileText className="h-8 w-8 text-primary" />
+                  </div>
+                )}
+                <div className="flex-1 min-w-0 text-sm">
+                  <p className="font-medium truncate">
+                    {values[field.name].name}
+                  </p>
+                  <p className="text-muted-foreground">
+                    {(values[field.name].size / 1024).toFixed(1)} KB
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="text-destructive"
+                  onClick={() => setValue(field.name, null)}
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-1">
+            <Input
+              id={field.name}
+              type={field.type}
+              required={field.validation_rules?.required}
+              value={values[field.name] || ""}
+              onChange={(e) => {
+                const value = e.target.value;
+                if (
+                  field.type === "text" &&
+                  field.validation_rules?.max &&
+                  value.length > field.validation_rules.max
+                ) {
+                  return;
+                }
+                setValue(field.name, value);
+              }}
+              placeholder={t("apply.type_placeholder").replace("{label}", field.label.toLowerCase())}
+              maxLength={field.validation_rules?.max}
+              min={field.validation_rules?.min}
+            />
+            {field.type === "text" && field.validation_rules?.max && (
+              <p className="text-xs text-muted-foreground text-right">
+                {(values[field.name] || "").length} /{" "}
+                {field.validation_rules.max}
+              </p>
+            )}
+          </div>
+        )}
+    </>
   );
 }

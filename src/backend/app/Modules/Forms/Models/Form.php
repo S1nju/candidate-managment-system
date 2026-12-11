@@ -28,6 +28,7 @@ class Form extends Model
         'title',
         'description',
         'status',
+        'kind',
         'color',
         'completion_attachment_path',
         'kyc_enabled',

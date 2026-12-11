@@ -1,0 +1,27 @@
+services:
+    app:
+        ports:
+            - "8000:8000"
+        environment:
+            SANCTUM_STATEFUL_DOMAINS: "localhost:3000"
+            SESSION_DOMAIN: ""
+
+    frontend:
+        platform: linux/amd64
+        ports:
+            - "3000:3000"
+        build:
+            args:
+                NEXT_PUBLIC_BACKEND_URL: "http://localhost:8000/"
+
+    db:
+        ports:
+            - "3306:3306"
+
+    redis:
+        ports:
+            - "6379:6379"
+
+    reverb:
+        ports:
+            - "8080:8080"

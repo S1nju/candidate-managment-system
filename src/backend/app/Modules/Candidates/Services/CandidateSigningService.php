@@ -55,13 +55,13 @@ class CandidateSigningService
             }
 
             // STEP 3: Identify the specific contract to sign
-            $lockedCandidate->load('form.contracts');
+            $contractDefs = $lockedCandidate->contractDefinitions();
 
             if ($formContractId) {
-                $contractDef = $lockedCandidate->form->contracts->where('id', $formContractId)->first();
+                $contractDef = $contractDefs->where('id', $formContractId)->first();
             } else {
                 // Fallback: Default to first contract if none specified (backward compatibility)
-                $contractDef = $lockedCandidate->form->contracts->first();
+                $contractDef = $contractDefs->first();
             }
 
             if (! $contractDef) {
@@ -208,7 +208,7 @@ class CandidateSigningService
 
             // STEP 6: Update Candidate Status
             // Check if ALL contracts are signed by CANDIDATE
-            $allContractIds = $lockedCandidate->form->contracts->pluck('id');
+            $allContractIds = $contractDefs->pluck('id');
 
             // Get all generated contracts for these IDs
             $allGenerated = GeneratedContract::where('candidate_id', $lockedCandidate->id)

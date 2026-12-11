@@ -20,11 +20,15 @@ class FormController extends Controller
         $forms = Form::with(['fields' => function ($q) {
             $q->orderBy('page')->orderBy('order');
         }, 'creator'])
-            ->where('created_by', Auth::id())
-            ->orWhereHas('creator', function ($query) {
-                $query->whereHas('roles', function ($q) {
-                    $q->where('name', 'admin');
-                });
+            // Questionnaire sections (base, AUTO, VDI, offers) are managed from the catalog.
+            ->whereNull('kind')
+            ->where(function ($query) {
+                $query->where('created_by', Auth::id())
+                    ->orWhereHas('creator', function ($query) {
+                        $query->whereHas('roles', function ($q) {
+                            $q->where('name', 'admin');
+                        });
+                    });
             })
             ->latest()
             ->get();
@@ -158,6 +162,11 @@ class FormController extends Controller
     public function destroy(string $id)
     {
         $form = Form::findOrFail($id);
+
+        if (in_array($form->kind, ['base', 'auto', 'vdi'], true)) {
+            return response()->json(['message' => 'This questionnaire section cannot be deleted.'], 422);
+        }
+
         $form->delete();
 
         return response()->json(['message' => 'Form deleted successfully']);

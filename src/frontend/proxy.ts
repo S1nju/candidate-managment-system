@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server"
 import type { NextRequest } from "next/server"
 
-// This is a simple middleware that allows everything.
+// This is a simple proxy that allows everything.
 // We are handling auth checks on the client side with useAuth hook
 // or could implement a custom server-side check if needed.
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   return NextResponse.next()
 }
 

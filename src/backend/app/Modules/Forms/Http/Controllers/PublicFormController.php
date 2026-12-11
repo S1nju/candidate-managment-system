@@ -4,127 +4,77 @@ namespace App\Modules\Forms\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Candidates\Models\Candidate;
+use App\Modules\Candidates\Services\DiditService;
+use App\Modules\Catalog\Models\Agency;
+use App\Modules\Catalog\Services\FormSectionService;
 use App\Modules\Forms\Models\Form;
+use App\Modules\Forms\Services\ContractGenerationService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
+/**
+ * Public apply links. Two kinds of uuid are accepted:
+ *  - a standalone (legacy) form: its own fields, its own contracts;
+ *  - an agency: base section → AUTO or VDI section → picked offers, each
+ *    with its own section; one contract set per company.
+ */
 class PublicFormController extends Controller
 {
-    public function __construct(protected \App\Modules\Candidates\Services\DiditService $diditService) {}
+    public function __construct(
+        protected DiditService $diditService,
+        protected FormSectionService $sections,
+    ) {}
 
-    /**
-     * Get form by UUID for public access
-     */
     public function show(Request $request, string $uuid)
     {
         // Admins can preview non-active (draft/disabled) forms with ?preview=1.
         // The route is public, so resolve the Sanctum user explicitly.
         $isPreview = $request->boolean('preview') && $request->user('sanctum')?->hasRole('admin');
 
-        $form = Form::with('fields')
-            ->where('uuid', $uuid)
-            ->when(! $isPreview, fn ($query) => $query->where('status', 'active'))
-            ->firstOrFail();
+        $form = $this->findStandaloneForm($uuid, ! $isPreview);
 
-        return response()->json($form);
+        if ($form) {
+            return response()->json($form);
+        }
+
+        return response()->json($this->sections->publicPayload($this->findAgency($uuid, $isPreview)));
     }
 
-    /**
-     * Submit a public form
-     */
-    public function submit(Request $request, string $uuid, \App\Modules\Forms\Services\ContractGenerationService $contractService)
+    public function submit(Request $request, string $uuid, ContractGenerationService $contractService)
     {
-        $form = Form::with('fields')
-            ->where('uuid', $uuid)
-            ->where('status', 'active')
-            ->firstOrFail();
+        $form = $this->findStandaloneForm($uuid, true);
+        $agency = $form ? null : $this->findAgency($uuid, false);
 
-        // Build dynamic validation rules based on form fields
-        $rules = [
-            'fields.name' => 'required|string|max:255',
-            'fields.email' => 'required|email|max:255',
-        ];
-
+        $rules = ['fields.email' => 'required|email|max:255'];
         $messages = [];
-        $rawFieldsData = $request->input('fields', []);
+        $offerFields = collect();
 
-        // Evaluate each field's own logic conditions against the raw submitted
-        // data - a field hidden by a condition must not be required server-side,
-        // otherwise the candidate can never submit the form.
-        $conditionsMet = function ($field) use ($rawFieldsData) {
-            if (empty($field->conditions)) {
-                return true;
+        if ($form) {
+            $sharedFields = $form->fields;
+            $rules['fields.name'] = 'required|string|max:255';
+        } else {
+            $workStatus = $request->input('work_status');
+            $rules['work_status'] = ['required', Rule::in(FormSectionService::STATUSES)];
+            $rules['offer_ids'] = 'required|array|min:1';
+            $rules['offer_ids.*'] = [
+                'integer',
+                Rule::exists('offers', 'id')->where('agency_id', $agency->id)->whereNull('deleted_at'),
+            ];
+
+            $sharedFields = $this->sections->section('base')->fields;
+            if (in_array($workStatus, FormSectionService::STATUSES, true)) {
+                $sharedFields = $sharedFields->concat($this->sections->section($workStatus)->fields);
             }
 
-            foreach ($field->conditions as $cond) {
-                if (empty($cond['field']) || empty($cond['operator'])) {
-                    continue;
-                }
+            $offerIds = array_values(array_unique(array_map('intval', (array) $request->input('offer_ids', []))));
+            $offerFields = $this->sections->offerFields($agency, $offerIds);
+        }
 
-                $depValue = trim((string) ($rawFieldsData[$cond['field']] ?? ''));
-                $expected = trim((string) ($cond['value'] ?? ''));
-
-                if ($cond['operator'] === 'equals' && $depValue !== $expected) {
-                    return false;
-                }
-                if ($cond['operator'] === 'not_equals' && $depValue === $expected) {
-                    return false;
-                }
-            }
-
-            return true;
-        };
-
-        foreach ($form->fields as $field) {
-            if (in_array($field->name, ['name', 'email'])) {
-                continue;
-            }
-
-            $fieldRules = [];
-
-            if (! $conditionsMet($field)) {
-                $rules['fields.'.$field->name] = 'nullable';
-
-                continue;
-            }
-
-            if ($field->validation_rules) {
-                if (isset($field->validation_rules['required']) && $field->validation_rules['required']) {
-                    $fieldRules[] = 'required';
-                }
-                if (isset($field->validation_rules['max'])) {
-                    $fieldRules[] = 'max:'.$field->validation_rules['max'];
-                }
-                if (isset($field->validation_rules['min'])) {
-                    $fieldRules[] = 'min:'.$field->validation_rules['min'];
-                }
-                if (
-                    ! empty($field->validation_rules['pattern'])
-                    && in_array($field->type, ['text', 'number', 'textarea'])
-                ) {
-                    $fieldRules[] = 'regex:/'.str_replace('/', '\/', $field->validation_rules['pattern']).'/';
-
-                    if (! empty($field->validation_rules['pattern_message'])) {
-                        $messages['fields.'.$field->name.'.regex'] = $field->validation_rules['pattern_message'];
-                    }
-                }
-            }
-
-            // Add type-specific validation
-            if ($field->type === 'email') {
-                $fieldRules[] = 'email';
-                $fieldRules[] = 'string';
-            } elseif ($field->type === 'number') {
-                $fieldRules[] = 'numeric';
-            } elseif ($field->type === 'file' || $field->type === 'image') {
-                $fieldRules[] = 'file';
-            } elseif ($field->type === 'checkbox_group') {
-                $fieldRules[] = 'array';
-            } elseif (in_array($field->type, ['text', 'textarea'])) {
-                $fieldRules[] = 'string';
-            }
-
-            $rules['fields.'.$field->name] = $fieldRules;
+        $this->addFieldRules($sharedFields, 'fields', $request->input('fields', []), $rules, $messages, ['name', 'email']);
+        foreach ($offerFields as $offerId => $fields) {
+            $this->addFieldRules($fields, "offer_fields.{$offerId}", $request->input("offer_fields.{$offerId}", []), $rules, $messages);
         }
 
         $validator = Validator::make($request->all(), $rules, $messages);
@@ -136,23 +86,15 @@ class PublicFormController extends Controller
             ], 422);
         }
 
-        $fieldsData = $request->input('fields', []);
-
-        foreach ($form->fields as $field) {
-            if (($field->type === 'file' || $field->type === 'image') && $request->hasFile('fields.'.$field->name)) {
-                $file = $request->file('fields.'.$field->name);
-                $path = $file->store('form_uploads', 'secure');
-                $fieldsData[$field->name] = [
-                    'path' => $path,
-                    'name' => $file->getClientOriginalName(),
-                    'type' => $file->getClientMimeType(),
-                ];
-            }
-        }
+        // Legacy forms keep every submitted key; agency links keep only the
+        // fields of the sections the candidate actually went through.
+        $fieldsData = $this->collectAnswers($request, $sharedFields, 'fields', keepUnknown: (bool) $form);
 
         $candidateData = [
-            'form_id' => $form->id,
-            'name' => $fieldsData['name'] ?? $fieldsData['full_name'] ?? 'Unknown',
+            'form_id' => $form?->id ?? $this->sections->section('base')->id,
+            'name' => $fieldsData['name']
+                ?? $fieldsData['full_name']
+                ?? (trim(($fieldsData['first_name'] ?? '').' '.($fieldsData['last_name'] ?? '')) ?: 'Unknown'),
             'email' => $fieldsData['email'],
             'phone' => $fieldsData['phone'] ?? null,
             'position' => $fieldsData['position'] ?? null,
@@ -171,12 +113,20 @@ class PublicFormController extends Controller
             'data' => $fieldsData, // Store all form data as JSON
         ];
 
+        if ($agency) {
+            $candidateData['agency_id'] = $agency->id;
+            $candidateData['work_status'] = $request->input('work_status');
+            $candidateData['recruitment_city'] ??= $agency->name;
+            $candidateData['offer_ids'] = $offerFields->keys()->all();
+            $candidateData['offer_data'] = $offerFields
+                ->map(fn ($fields, $offerId) => $this->collectAnswers($request, $fields, "offer_fields.{$offerId}"))
+                ->all();
+        }
+
         // If KYC is enabled, return redirect URL
-        if ($form->kyc_enabled) {
+        if ($agency ? $agency->kyc_enabled : $form->kyc_enabled) {
             try {
-                $session = $this->diditService->createSession(array_merge($candidateData, [
-                    'dob' => $fieldsData['dob'] ?? null,
-                ]));
+                $session = $this->diditService->createSession($candidateData);
 
                 return response()->json([
                     'message' => 'Identity verification required',
@@ -192,7 +142,7 @@ class PublicFormController extends Controller
         }
 
         // Create candidate immediately if KYC is disabled
-        $candidate = Candidate::create($candidateData);
+        $candidate = Candidate::createWithOffers($candidateData);
 
         // Generate contracts automatically
         $contractService->generateForCandidate($candidate);
@@ -201,5 +151,119 @@ class PublicFormController extends Controller
             'message' => 'Form submitted successfully',
             'candidate_id' => $candidate->id,
         ], 201);
+    }
+
+    /** A standalone form (not a questionnaire section) by uuid. */
+    protected function findStandaloneForm(string $uuid, bool $activeOnly): ?Form
+    {
+        return Form::with('fields')
+            ->where('uuid', $uuid)
+            ->whereNull('kind')
+            ->when($activeOnly, fn ($query) => $query->where('status', 'active'))
+            ->first();
+    }
+
+    protected function findAgency(string $uuid, bool $isPreview): Agency
+    {
+        return Agency::where('uuid', $uuid)
+            ->when(! $isPreview, fn ($query) => $query->where('status', 'active'))
+            ->firstOrFail();
+    }
+
+    /**
+     * Validation rules for $fields submitted under "$prefix.<name>".
+     *
+     * @param  array<int, string>  $skip  names whose rules the caller sets
+     */
+    protected function addFieldRules(Collection $fields, string $prefix, mixed $raw, array &$rules, array &$messages, array $skip = []): void
+    {
+        $raw = is_array($raw) ? $raw : [];
+
+        foreach ($fields as $field) {
+            if (in_array($field->name, $skip, true)) {
+                continue;
+            }
+
+            $key = $prefix.'.'.$field->name;
+
+            // A field hidden by its logic conditions must not be required
+            // server-side, otherwise the candidate can never submit.
+            if (! $this->conditionsMet($field, $raw)) {
+                $rules[$key] = 'nullable';
+
+                continue;
+            }
+
+            $validation = $field->validation_rules ?? [];
+            $fieldRules = [! empty($validation['required']) ? 'required' : 'nullable'];
+
+            if (isset($validation['max'])) {
+                $fieldRules[] = 'max:'.$validation['max'];
+            }
+            if (isset($validation['min'])) {
+                $fieldRules[] = 'min:'.$validation['min'];
+            }
+            if (! empty($validation['pattern']) && in_array($field->type, ['text', 'number', 'textarea'])) {
+                $fieldRules[] = 'regex:/'.str_replace('/', '\/', $validation['pattern']).'/';
+
+                if (! empty($validation['pattern_message'])) {
+                    $messages[$key.'.regex'] = $validation['pattern_message'];
+                }
+            }
+
+            $fieldRules = array_merge($fieldRules, match (true) {
+                $field->type === 'email' => ['email', 'string'],
+                $field->type === 'number' => ['numeric'],
+                in_array($field->type, ['file', 'image']) => ['file'],
+                $field->type === 'checkbox_group' => ['array'],
+                in_array($field->type, ['text', 'textarea']) => ['string'],
+                default => [],
+            });
+
+            $rules[$key] = $fieldRules;
+        }
+    }
+
+    protected function conditionsMet($field, array $raw): bool
+    {
+        foreach ($field->conditions ?? [] as $cond) {
+            if (empty($cond['field']) || empty($cond['operator'])) {
+                continue;
+            }
+
+            $depValue = trim((string) ($raw[$cond['field']] ?? ''));
+            $expected = trim((string) ($cond['value'] ?? ''));
+
+            if ($cond['operator'] === 'equals' && $depValue !== $expected) {
+                return false;
+            }
+            if ($cond['operator'] === 'not_equals' && $depValue === $expected) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** Answers to $fields submitted under $prefix, uploads stored on the secure disk. */
+    protected function collectAnswers(Request $request, Collection $fields, string $prefix, bool $keepUnknown = false): array
+    {
+        $raw = (array) $request->input($prefix, []);
+        $answers = $keepUnknown ? $raw : array_intersect_key($raw, $fields->pluck('name')->flip()->all());
+
+        foreach ($fields as $field) {
+            $key = $prefix.'.'.$field->name;
+
+            if (in_array($field->type, ['file', 'image']) && $request->hasFile($key)) {
+                $file = $request->file($key);
+                $answers[$field->name] = [
+                    'path' => $file->store('form_uploads', 'secure'),
+                    'name' => $file->getClientOriginalName(),
+                    'type' => $file->getClientMimeType(),
+                ];
+            }
+        }
+
+        return $answers;
     }
 }

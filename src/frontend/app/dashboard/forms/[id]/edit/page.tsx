@@ -38,6 +38,11 @@ export default function EditFormPage() {
     const { data: roles } = useSWR('/api/admin/roles', url => axios.get(url).then(res => res.data).catch(() => []))
     const [uuid, setUuid] = useState("")
     const [roleId, setRoleId] = useState<string>("")
+    // Questionnaire section (base / auto / vdi / offer): only its title and fields are edited here.
+    const [kind, setKind] = useState<string | null>(null)
+    const isSection = kind !== null
+    // The standalone forms list is gone: everything else goes back to the questionnaire overview.
+    const backHref = kind === "offer" ? "/dashboard/companies" : "/dashboard/questionnaire"
 
     useEffect(() => {
         const fetchForm = async () => {
@@ -52,9 +57,10 @@ export default function EditFormPage() {
                 setKycEnabled(form.kyc_enabled)
                 setFields(form.fields || [])
                 setRoleId(form.role_id ? String(form.role_id) : "")
+                setKind(form.kind ?? null)
             } catch (error) {
                 toast({ title: t("forms.load_failed"), variant: "destructive" })
-                router.push("/dashboard/forms")
+                router.push("/dashboard/questionnaire")
             } finally {
                 setLoading(false)
             }
@@ -81,7 +87,7 @@ export default function EditFormPage() {
                 fields
             })
             toast({ title: t("forms.update_success") })
-            router.push("/dashboard/forms")
+            router.push(backHref)
         } catch (error: any) {
             toast({
                 title: t("forms.update_failed"),
@@ -98,7 +104,7 @@ export default function EditFormPage() {
         try {
             await axios.delete(`/api/forms/${id}`)
             toast({ title: t("forms.delete_success") })
-            router.push("/dashboard/forms")
+            router.push(backHref)
         } catch (error) {
             toast({ title: t("forms.delete_failed"), variant: "destructive" })
         } finally {
@@ -113,15 +119,15 @@ export default function EditFormPage() {
 
     return (
         <div className="max-w-4xl mx-auto space-y-6">
-            <Link href="/dashboard/forms" className="flex items-center text-sm text-muted-foreground hover:text-primary">
+            <Link href={backHref} className="flex items-center text-sm text-muted-foreground hover:text-primary">
                 <ArrowLeft className="mr-2 h-4 w-4" />
                 {t("common.back")}
             </Link>
 
             <div className="flex justify-between items-center">
-                <h1 className="text-3xl font-bold">{t("forms.edit")}</h1>
+                <h1 className="text-3xl font-bold">{isSection ? t("questionnaire.edit_section") : t("forms.edit")}</h1>
                 <div className="flex gap-2">
-                    {uuid && (
+                    {uuid && !isSection && (
                         <Button variant="outline" asChild>
                             <Link href={`/apply/${uuid}?preview=1`} target="_blank" className="flex items-center gap-2">
                                 <Eye className="h-4 w-4" />
@@ -129,10 +135,12 @@ export default function EditFormPage() {
                             </Link>
                         </Button>
                     )}
+                    {(!isSection || kind === "offer") && (
                     <Button variant="outline" onClick={() => setShowDeleteConfirm(true)} className="text-destructive border-destructive hover:bg-destructive/10">
                         <Trash2 className="h-4 w-4 mr-2" />
                         {t("common.delete")}
                     </Button>
+                    )}
                     <Button onClick={handleSubmit} disabled={saving} className="flex items-center gap-2">
                         {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                         {t("forms.save_changes")}
@@ -146,14 +154,21 @@ export default function EditFormPage() {
                         <Layout className="h-4 w-4" />
                         {t("forms.fields_tab")}
                     </TabsTrigger>
+                    {!isSection && (
                     <TabsTrigger value="contracts" className="h-full px-6 flex items-center gap-2">
                         <FileText className="h-4 w-4" />
                         {t("forms.contracts_tab")}
                     </TabsTrigger>
+                    )}
                 </TabsList>
 
                 <TabsContent value="fields" className="space-y-6">
                     <form onSubmit={handleSubmit} className="space-y-8 bg-card p-8 rounded-lg shadow-sm border">
+                        {isSection && (
+                            <p className="text-sm text-muted-foreground bg-muted/50 rounded-md border p-4">
+                                {t("questionnaire.section_editor_hint")}
+                            </p>
+                        )}
                         <div className="space-y-6">
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                 <div className="space-y-2">
@@ -166,6 +181,7 @@ export default function EditFormPage() {
                                         className="bg-background"
                                     />
                                 </div>
+                                {!isSection && (
                                 <div className="space-y-2">
                                     <Label htmlFor="status">{t("forms.table.status")}</Label>
                                     <Select value={status} onValueChange={(val) => setStatus(val)}>
@@ -179,6 +195,7 @@ export default function EditFormPage() {
                                         </SelectContent>
                                     </Select>
                                 </div>
+                                )}
                             </div>
 
                             <div className="space-y-2">
@@ -192,6 +209,7 @@ export default function EditFormPage() {
                                 />
                             </div>
 
+                            {!isSection && (<>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
                         {roles && roles.length > 0 && (
                             <div className="space-y-2">
@@ -223,6 +241,7 @@ export default function EditFormPage() {
                                 </div>
                                 <Switch className="shrink-0" checked={kycEnabled} onCheckedChange={setKycEnabled} />
                             </div>
+                            </>)}
                         </div>
 
                         <hr className="dark:border-slate-800" />

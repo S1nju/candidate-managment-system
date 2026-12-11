@@ -23,9 +23,9 @@ class PublicCandidateController extends Controller
         // Allowing view if signed might be okay, but for now let's focus on signing flow.
         // If signed, maybe return status so frontend can show "Thank you".
 
-        $candidate->load('form.contracts');
+        $contractDefs = $candidate->contractDefinitions();
 
-        if (! $candidate->form || $candidate->form->contracts->isEmpty()) {
+        if ($contractDefs->isEmpty()) {
             return response()->json(['message' => 'No contracts available.'], 404);
         }
 
@@ -47,7 +47,7 @@ class PublicCandidateController extends Controller
 
             $contracts[] = [
                 'id' => $item['contract_id'],
-                'name' => $candidate->form->contracts->where('id', $item['contract_id'])->first()->name,
+                'name' => $item['name'],
                 'template_path' => $item['template_path'],
                 'preview_data' => $item['data'],
                 'placeholders' => $item['placeholders'],
@@ -73,11 +73,12 @@ class PublicCandidateController extends Controller
         $candidate = Candidate::where('signing_token', $token)->firstOrFail();
 
         $contractId = $request->input('contract_id');
+        $contractDefs = $candidate->contractDefinitions();
 
         // Load contract definition
-        $contract = $candidate->form->contracts->where('id', $contractId)->first();
+        $contract = $contractDefs->where('id', $contractId)->first();
         if (! $contract) {
-            $contract = $candidate->form->contracts->first();
+            $contract = $contractDefs->first();
         }
 
         if (! $contract) {

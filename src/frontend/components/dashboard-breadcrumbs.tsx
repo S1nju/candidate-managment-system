@@ -11,7 +11,8 @@ import { useLanguage } from "@/context/language-context"
 const routeKeyMap: Record<string, string> = {
     dashboard: "breadcrumbs.dashboard",
     candidates: "breadcrumbs.candidates",
-    forms: "breadcrumbs.forms",
+    // No forms list any more: forms are edited from the questionnaire overview.
+    forms: "sidebar.questionnaire",
     library: "breadcrumbs.library",
     "email-contracts": "breadcrumbs.email_contracts",
     signatures: "breadcrumbs.signatures",
@@ -24,6 +25,11 @@ const routeKeyMap: Record<string, string> = {
     analytics: "breadcrumbs.analytics",
     sign: "breadcrumbs.sign",
     edit: "breadcrumbs.edit",
+}
+
+// Segments whose own URL has no page: link them elsewhere, or not at all (null).
+const hrefOverrides: Record<string, string | null> = {
+    "/dashboard/forms": "/dashboard/questionnaire",
 }
 
 export function DashboardBreadcrumbs() {
@@ -55,7 +61,9 @@ export function DashboardBreadcrumbs() {
                 // Skip 'dashboard' if it's the first one to avoid "Dashboard > Dashboard"
                 if (path === "dashboard" && index === 0) return null
 
-                const href = `/${paths.slice(0, index + 1).join("/")}`
+                const path_ = `/${paths.slice(0, index + 1).join("/")}`
+                const isFormDetail = paths[entityIdx] === "forms" && index === entityIdx + 1
+                const href = isFormDetail ? null : path_ in hrefOverrides ? hrefOverrides[path_] : path_
                 const isLast = index === paths.length - 1
 
                 // Try to get a readable label, otherwise capitalize the path fragment
@@ -72,9 +80,9 @@ export function DashboardBreadcrumbs() {
                 }
 
                 return (
-                    <Fragment key={href}>
+                    <Fragment key={path_}>
                         <ChevronRight className="w-3 h-3 opacity-50" />
-                        {isLast ? (
+                        {isLast || !href ? (
                             <span className="font-semibold text-foreground truncate max-w-[220px]">
                                 {label}
                             </span>

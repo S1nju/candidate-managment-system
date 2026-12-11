@@ -6,6 +6,7 @@ import signingApi from "./signing.api"
 import analyticsApi from "./analytics.api"
 import auditApi from "./audit.api"
 import notificationsApi from "./notifications.api"
+import catalogApi from "./catalog.api"
 import { apiClient } from "./client"
 
 export const api = {
@@ -17,6 +18,7 @@ export const api = {
   analytics: analyticsApi,
   audit: auditApi,
   notifications: notificationsApi,
+  catalog: catalogApi,
   client: apiClient,
 }
 
@@ -29,6 +31,7 @@ export {
   analyticsApi,
   auditApi,
   notificationsApi,
+  catalogApi,
   apiClient,
 }
 

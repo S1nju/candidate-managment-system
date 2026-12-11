@@ -61,11 +61,19 @@ interface Candidate {
   created_at: string
   signature_id: number | null
   contract_status?: string
-  form?: {
-    id: number
-    title: string
-    color?: string
+  work_status?: "auto" | "vdi" | null
+  offers?: { id: number; company?: { id: number; name: string; color: string | null } | null }[]
+}
+
+type CompanyTag = { id: number; name: string; color: string | null }
+
+/** Distinct companies of the offers the candidate picked. */
+function candidateCompanies(c: Candidate): CompanyTag[] {
+  const byId = new Map<number, CompanyTag>()
+  for (const offer of c.offers ?? []) {
+    if (offer.company) byId.set(offer.company.id, offer.company)
   }
+  return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
 
 export function CandidateList() {
@@ -76,7 +84,7 @@ export function CandidateList() {
   const [search, setSearch] = useState("")
   const [debouncedSearch, setDebouncedSearch] = useState("")
   const [status, setStatus] = useState("all")
-  const [formId, setFormId] = useState("all")
+  const [companyId, setCompanyId] = useState("all")
   const [page, setPage] = useState(1)
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [isEmailOpen, setIsEmailOpen] = useState(false)
@@ -96,12 +104,12 @@ export function CandidateList() {
     page: page.toString(),
     search: debouncedSearch,
     status: status,
-    form_id: formId,
+    company_id: companyId,
     per_page: "15"
   })
 
   const { data: response, error, isLoading, mutate } = useSWR(`/api/candidates?${queryParams.toString()}`)
-  const { data: forms } = useSWR("/api/forms")
+  const { data: companies } = useSWR<CompanyTag[]>("/api/companies")
 
   const candidates = (response?.data as Candidate[] || [])
   const pagination = {
@@ -166,16 +174,16 @@ export function CandidateList() {
   return (
     <div className="space-y-4">
       {isAdmin && (
-        <Tabs value={formId} onValueChange={(val) => { setFormId(val); setPage(1); }}>
+        <Tabs value={companyId} onValueChange={(val) => { setCompanyId(val); setPage(1); }}>
           <TabsList className="bg-muted/50 border h-auto flex-wrap justify-start">
-            <TabsTrigger value="all">{t("candidates.list.all_forms")}</TabsTrigger>
-            {forms?.map((f: any) => (
+            <TabsTrigger value="all">{t("candidates.list.all_companies")}</TabsTrigger>
+            {companies?.map((f) => (
               <TabsTrigger key={f.id} value={f.id.toString()} className="flex items-center gap-2">
                 <span
                   className="h-2 w-2 rounded-full shrink-0"
                   style={{ backgroundColor: f.color || "#3b82f6" }}
                 />
-                {f.title}
+                {f.name}
               </TabsTrigger>
             ))}
           </TabsList>
@@ -233,7 +241,8 @@ export function CandidateList() {
                 </TableHead>
               )}
               <TableHead className="font-semibold">{t("candidates.list.table.name")}</TableHead>
-              <TableHead className="font-semibold">{t("candidates.list.table.form")}</TableHead>
+              <TableHead className="font-semibold">{t("candidates.list.table.company")}</TableHead>
+              <TableHead className="font-semibold">{t("candidates.list.table.work_status")}</TableHead>
               <TableHead className="font-semibold">{t("candidates.list.table.contact")}</TableHead>
               <TableHead className="font-semibold">{t("candidates.list.table.status")}</TableHead>
               <TableHead className="text-right font-semibold">{t("candidates.list.table.actions")}</TableHead>
@@ -246,6 +255,7 @@ export function CandidateList() {
                   {isAdmin && <TableCell><Skeleton className="h-4 w-4" /></TableCell>}
                   <TableCell><Skeleton className="h-5 w-40" /></TableCell>
                   <TableCell><Skeleton className="h-5 w-24" /></TableCell>
+                  <TableCell><Skeleton className="h-5 w-12" /></TableCell>
                   <TableCell><Skeleton className="h-5 w-32" /></TableCell>
                   <TableCell><Skeleton className="h-5 w-20" /></TableCell>
                   <TableCell className="text-right"><Skeleton className="h-8 w-24 ml-auto" /></TableCell>
@@ -271,20 +281,41 @@ export function CandidateList() {
                     </Link>
                   </TableCell>
                   <TableCell>
-                    {c.form ? (
+                    {candidateCompanies(c).length ? (
+                      <div className="flex flex-wrap gap-1">
+                        {candidateCompanies(c).map((company) => (
+                          <Badge
+                            key={company.id}
+                            variant="outline"
+                            className="font-normal"
+                            style={{
+                              borderColor: company.color || "#3b82f6",
+                              color: company.color || "#3b82f6",
+                              backgroundColor: `${company.color || "#3b82f6"}1A`,
+                            }}
+                          >
+                            {company.name}
+                          </Badge>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="text-muted-foreground text-xs">{t("candidates.list.no_company")}</span>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {c.work_status ? (
                       <Badge
                         variant="outline"
-                        className="font-normal"
-                        style={{
-                          borderColor: c.form.color || "#3b82f6",
-                          color: c.form.color || "#3b82f6",
-                          backgroundColor: `${c.form.color || "#3b82f6"}1A`,
-                        }}
+                        className={
+                          c.work_status === "auto"
+                            ? "border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                            : "border-violet-500/50 bg-violet-500/10 text-violet-700 dark:text-violet-400"
+                        }
                       >
-                        {c.form.title}
+                        {c.work_status.toUpperCase()}
                       </Badge>
                     ) : (
-                      <span className="text-muted-foreground text-xs">{t("common.all")}</span>
+                      <span className="text-muted-foreground text-xs">—</span>
                     )}
                   </TableCell>
                   <TableCell>
@@ -322,7 +353,7 @@ export function CandidateList() {
               ))
             ) : (
               <TableRow>
-                <TableCell colSpan={isAdmin ? 6 : 5} className="h-24 text-center text-muted-foreground">
+                <TableCell colSpan={isAdmin ? 7 : 6} className="h-24 text-center text-muted-foreground">
                   {t("candidates.list.no_results")}
                 </TableCell>
               </TableRow>

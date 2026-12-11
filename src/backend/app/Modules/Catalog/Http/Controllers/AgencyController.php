@@ -1,0 +1,136 @@
+<?php
+
+namespace App\Modules\Catalog\Http\Controllers;
+
+use App\Http\Controllers\Controller;
+use App\Modules\Catalog\Models\Agency;
+use App\Modules\Catalog\Models\Offer;
+use App\Modules\Catalog\Models\Product;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+
+class AgencyController extends Controller
+{
+    public function index()
+    {
+        return response()->json(
+            Agency::with(['form:id,title', 'role:id,name'])
+                ->withCount(['offers', 'candidates'])
+                ->orderBy('name')
+                ->get()
+        );
+    }
+
+    public function store(Request $request)
+    {
+        $agency = Agency::create($this->validateAgency($request));
+
+        return response()->json($this->loadAgency($agency), 201);
+    }
+
+    public function show(Agency $agency)
+    {
+        return response()->json($this->loadAgency($agency));
+    }
+
+    public function update(Request $request, Agency $agency)
+    {
+        $agency->update($this->validateAgency($request, $agency));
+
+        return response()->json($this->loadAgency($agency));
+    }
+
+    public function destroy(Agency $agency)
+    {
+        if ($agency->candidates()->exists()) {
+            return response()->json([
+                'message' => 'Cette agence a déjà des candidats : désactivez-la au lieu de la supprimer.',
+            ], 422);
+        }
+
+        $agency->delete();
+
+        return response()->json(['message' => 'Agency deleted successfully']);
+    }
+
+    /**
+     * Replace the agency's company × product matrix in one go.
+     *
+     * Cells that disappear are soft-deleted (candidates who picked them keep
+     * their contracts); cells that come back are restored.
+     */
+    public function syncOffers(Request $request, Agency $agency)
+    {
+        $validated = $request->validate([
+            'offers' => 'present|array',
+            'offers.*.company_id' => 'required|integer|exists:companies,id',
+            'offers.*.product_id' => 'required|integer|exists:products,id',
+            'offers.*.library_document_id' => 'nullable|integer|exists:library_documents,id',
+        ]);
+
+        // A product is sold by one company: reject cells pairing it with another.
+        $owners = Product::whereIn('id', collect($validated['offers'])->pluck('product_id'))->pluck('company_id', 'id');
+        foreach ($validated['offers'] as $i => $cell) {
+            if ((int) $owners->get($cell['product_id']) !== (int) $cell['company_id']) {
+                throw ValidationException::withMessages([
+                    "offers.$i.product_id" => 'Ce produit n\'appartient pas à cette société.',
+                ]);
+            }
+        }
+
+        DB::transaction(function () use ($agency, $validated) {
+            $existing = Offer::withTrashed()
+                ->where('agency_id', $agency->id)
+                ->get()
+                ->keyBy(fn (Offer $offer) => $offer->company_id.'-'.$offer->product_id);
+
+            $kept = [];
+            foreach ($validated['offers'] as $cell) {
+                $key = $cell['company_id'].'-'.$cell['product_id'];
+                $kept[$key] = true;
+
+                $offer = $existing->get($key) ?? new Offer([
+                    'agency_id' => $agency->id,
+                    'company_id' => $cell['company_id'],
+                    'product_id' => $cell['product_id'],
+                ]);
+
+                $offer->library_document_id = $cell['library_document_id'] ?? null;
+                $offer->deleted_at = null;
+                $offer->save();
+            }
+
+            $existing
+                ->reject(fn (Offer $offer, string $key) => isset($kept[$key]) || $offer->trashed())
+                ->each(fn (Offer $offer) => $offer->delete());
+        });
+
+        return response()->json($this->loadAgency($agency));
+    }
+
+    protected function validateAgency(Request $request, ?Agency $agency = null): array
+    {
+        $required = $agency ? 'sometimes' : 'required';
+
+        return $request->validate([
+            'name' => [$required, 'string', 'max:255', Rule::unique('agencies', 'name')->ignore($agency?->id)],
+            'status' => ['sometimes', Rule::in(['active', 'inactive'])],
+            'form_id' => 'nullable|integer|exists:forms,id',
+            'role_id' => 'nullable|integer|exists:roles,id',
+            'kyc_enabled' => 'sometimes|boolean',
+        ]);
+    }
+
+    protected function loadAgency(Agency $agency): Agency
+    {
+        return $agency->load([
+            'form:id,title',
+            'role:id,name',
+            'offers.company:id,name,color',
+            'offers.product:id,name',
+            'offers.grid:id,name',
+        ])->loadCount('candidates');
+    }
+}
