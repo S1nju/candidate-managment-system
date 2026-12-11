@@ -30,9 +30,9 @@ class ContractController extends Controller
             abort(403, 'This contract has been rejected.');
         }
 
-        $candidate->load('form.contracts');
+        $contractDefs = $candidate->contractDefinitions();
 
-        if (! $candidate->form || $candidate->form->contracts->isEmpty()) {
+        if ($contractDefs->isEmpty()) {
             return response()->json(['message' => 'No contracts available for this candidate'], 404);
         }
 
@@ -57,7 +57,7 @@ class ContractController extends Controller
 
             $contracts[] = [
                 'id' => $item['contract_id'],
-                'name' => $candidate->form->contracts->where('id', $item['contract_id'])->first()->name, // Get name
+                'name' => $item['name'], // Get name
                 'template_path' => $item['template_path'],
                 'preview_data' => $item['data'],
                 'placeholders' => $item['placeholders'],
@@ -190,10 +190,10 @@ class ContractController extends Controller
             abort(403, 'Contract is already signed.');
         }
 
-        $candidate->load('form.contracts');
+        $contractDefs = $candidate->contractDefinitions();
         $contract = $contractId
-            ? $candidate->form->contracts->where('id', $contractId)->first()
-            : $candidate->form->contracts->first();
+            ? $contractDefs->where('id', $contractId)->first()
+            : $contractDefs->first();
 
         if (! $contract) {
             abort(404, 'No contract found');

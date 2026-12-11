@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { LayoutDashboardIcon, UserIcon, HomeIcon, FileTextIcon, ClipboardListIcon, ShieldIcon, FileCheckIcon, MailIcon, LibraryIcon, UsersIcon } from "lucide-react"
+import { LayoutDashboardIcon, UserIcon, HomeIcon, FileTextIcon, ClipboardListIcon, ShieldIcon, FileCheckIcon, MailIcon, LibraryIcon, UsersIcon, MapPinIcon, BuildingIcon, PackageIcon, ListChecksIcon } from "lucide-react"
 import {
   Sidebar,
   SidebarContent,
@@ -77,16 +77,6 @@ export function DashboardSidebar() {
               </SidebarMenuItem>
               {isAdmin && (
                 <SidebarMenuItem>
-                  <SidebarMenuButton asChild isActive={pathname.startsWith("/dashboard/forms")}>
-                    <Link href="/dashboard/forms">
-                      <ClipboardListIcon className="size-4" />
-                      <span>{t("sidebar.forms")}</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
-              {isAdmin && (
-                <SidebarMenuItem>
                   <SidebarMenuButton asChild isActive={pathname.startsWith("/dashboard/email-contracts")}>
                     <Link href="/dashboard/email-contracts">
                       <MailIcon className="size-4" />
@@ -108,6 +98,49 @@ export function DashboardSidebar() {
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+
+        {/* Catalog Group: agencies (cities) × companies × products */}
+        {isAdmin && (
+          <SidebarGroup>
+            <SidebarGroupLabel>{t("sidebar.catalog")}</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={pathname.startsWith("/dashboard/agencies")}>
+                    <Link href="/dashboard/agencies">
+                      <MapPinIcon className="size-4" />
+                      <span>{t("sidebar.agencies")}</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={pathname.startsWith("/dashboard/companies")}>
+                    <Link href="/dashboard/companies">
+                      <BuildingIcon className="size-4" />
+                      <span>{t("sidebar.companies")}</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={pathname.startsWith("/dashboard/products")}>
+                    <Link href="/dashboard/products">
+                      <PackageIcon className="size-4" />
+                      <span>{t("sidebar.products")}</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={pathname.startsWith("/dashboard/questionnaire")}>
+                    <Link href="/dashboard/questionnaire">
+                      <ListChecksIcon className="size-4" />
+                      <span>{t("sidebar.questionnaire")}</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
 
         {/* System Group (Admin only or always visible) */}
         <SidebarGroup>

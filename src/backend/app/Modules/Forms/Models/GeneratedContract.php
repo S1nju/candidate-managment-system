@@ -51,7 +51,23 @@ class GeneratedContract extends Model
 
         $latestSourceUpdate = $formContract->updated_at;
 
-        $form = $formContract->form;
+        // Company contracts have no form of their own: the questionnaire is
+        // the one the candidate filled in on the agency link.
+        $form = $formContract->form ?? $this->candidate?->form;
+
+        // Catalog flow: changing an offer's pricing grid must refresh the PDF.
+        if ($formContract->company_id && $this->candidate) {
+            $latestOfferUpdate = $this->candidate->offers()
+                ->where('company_id', $formContract->company_id)
+                ->max('offers.updated_at');
+            if ($latestOfferUpdate) {
+                $latestOfferUpdate = \Illuminate\Support\Carbon::parse($latestOfferUpdate);
+                if ($latestOfferUpdate->gt($latestSourceUpdate)) {
+                    $latestSourceUpdate = $latestOfferUpdate;
+                }
+            }
+        }
+
         if ($form) {
             if ($form->updated_at && $form->updated_at->gt($latestSourceUpdate)) {
                 $latestSourceUpdate = $form->updated_at;

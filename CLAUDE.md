@@ -90,6 +90,6 @@ Route groups under `app/`:
 - `candidate/sign/[token]` — public tokenized signing view (unauthenticated)
 - `dashboard/` — authenticated admin/recruiter area
 
-`middleware.ts` intentionally does no server-side auth gating — everything is enforced client-side via the `useAuth` hook (`hooks/use-auth.ts`). Don't assume route protection happens at the edge.
+`proxy.ts` (Next 16 replacement for `middleware.ts`) intentionally does no server-side auth gating — everything is enforced client-side via the `useAuth` hook (`hooks/use-auth.ts`). Don't assume route protection happens at the edge.
 
 Real-time features use `laravel-echo` + `pusher-js` against the backend's Reverb server.

@@ -69,7 +69,7 @@ src/
 ├── lib/
 │   ├── axios.ts                   # Axios instance (server-side)
 │   └── axios-client.ts            # Axios instance (client-side)
-└── middleware.ts                  # Route protection
+└── proxy.ts                       # Pass-through proxy (no auth gating)
 \`\`\`
 
 ## Backend Integration

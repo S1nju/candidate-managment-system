@@ -30,9 +30,7 @@ class CandidateController extends Controller
         if (! $user->hasRole('admin')) {
             $roleIds = $user->roles()->pluck('id');
 
-            $query->whereHas('form', function ($q) use ($roleIds) {
-                $q->whereIn('role_id', $roleIds);
-            });
+            $query->visibleToRoles($roleIds);
         }
 
         if ($search = $request->query('search')) {
@@ -56,6 +54,12 @@ class CandidateController extends Controller
             }
         }
 
+        if ($companyId = $request->query('company_id')) {
+            if ($companyId !== 'all') {
+                $query->whereHas('offers', fn ($q) => $q->where('company_id', $companyId));
+            }
+        }
+
         if ($source = $request->query('source')) {
             if ($source === 'email_contract') {
                 $query->whereRaw("COALESCE(data->>'source', '') = ?", ['email_contract']);
@@ -63,7 +67,13 @@ class CandidateController extends Controller
         }
 
         $perPage = (int) $request->query('per_page', 15);
-        $candidates = $query->with(['form', 'form.fields:id,form_id,name,label', 'assignedTo'])->orderByDesc('created_at')->paginate($perPage);
+        if ($agencyId = $request->query('agency_id')) {
+            if ($agencyId !== 'all') {
+                $query->where('agency_id', $agencyId);
+            }
+        }
+
+        $candidates = $query->with(['form', 'form.fields:id,form_id,name,label', 'assignedTo', 'agency:id,name', 'offers.company:id,name,color', 'offers.product:id,name'])->orderByDesc('created_at')->paginate($perPage);
 
         return response()->json([
             'data' => $candidates->items(),
@@ -102,7 +112,7 @@ class CandidateController extends Controller
     {
         $this->ensureUserHasAccess($request->user(), $candidate);
 
-        return response()->json($candidate->load(['signature', 'form.contracts', 'form.fields', 'assignedTo', 'generatedContracts']));
+        return response()->json($candidate->load(['signature', 'form.contracts', 'form.fields', 'assignedTo', 'generatedContracts', 'agency:id,name', 'offers.company:id,name,color', 'offers.product:id,name', 'offers.grid:id,name']));
     }
 
     public function createEmailContractInvite(Request $request): JsonResponse
@@ -214,9 +224,9 @@ class CandidateController extends Controller
             // Regenerate any already-generated but not-yet-signed contracts so
             // the document history reflects this data change immediately,
             // instead of waiting for the candidate to open the signing page.
-            $candidate->load('form.contracts');
-            if ($candidate->form) {
-                foreach ($candidate->form->contracts as $contractDef) {
+            $contractDefs = $candidate->contractDefinitions();
+            if ($contractDefs->isNotEmpty()) {
+                foreach ($contractDefs as $contractDef) {
                     $existingGenerated = GeneratedContract::where('candidate_id', $candidate->id)
                         ->where('form_contract_id', $contractDef->id)
                         ->latest('generated_at')
@@ -289,7 +299,7 @@ class CandidateController extends Controller
         if (! $user->hasRole('admin')) {
             $roleIds = $user->roles()->pluck('id');
             $candidates = $candidates->filter(function ($c) use ($roleIds) {
-                return $c->form && $roleIds->contains($c->form->role_id);
+                return $c->isVisibleToRoles($roleIds);
             });
         }
 
@@ -336,15 +346,9 @@ class CandidateController extends Controller
             return;
         }
 
-        // If candidate form has no role_id, maybe it's open? Or closed?
-        // Assuming closed if not null. If form is deleted/null, access might be issue.
-        if (! $candidate->form || ! $candidate->form->role_id) {
-            // Default deny if no role context exists for workers? Or default allow?
-            // Given "secure the candidates", default deny is safer for orphans.
-            abort(403, 'Unauthorized access to this candidate.');
-        }
-
-        if (! $user->roles()->where('id', $candidate->form->role_id)->exists()) {
+        // Recruiters see a candidate through the agency's role or the legacy
+        // form's role; candidates with no role context are denied.
+        if (! $candidate->isVisibleToRoles($user->roles()->pluck('id'))) {
             abort(403, 'Unauthorized access to this candidate.');
         }
     }

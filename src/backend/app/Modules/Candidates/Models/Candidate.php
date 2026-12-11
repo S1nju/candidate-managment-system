@@ -32,6 +32,8 @@ class Candidate extends Model
         'contract_url',
         'contract_path',
         'form_id',
+        'agency_id',
+        'work_status',
         'assigned_to',
         'didit_session_id',
         'version',
@@ -97,6 +99,115 @@ class Candidate extends Model
     public function form()
     {
         return $this->belongsTo(\App\Modules\Forms\Models\Form::class);
+    }
+
+    public function agency()
+    {
+        return $this->belongsTo(\App\Modules\Catalog\Models\Agency::class);
+    }
+
+    /** Offers (company + product) the candidate picked on the agency link. */
+    public function offers()
+    {
+        return $this->belongsToMany(\App\Modules\Catalog\Models\Offer::class)
+            ->using(\App\Modules\Catalog\Models\CandidateOffer::class)
+            // The candidate's answers to the offer's own section.
+            ->withPivot('data')
+            // An offer removed from the agency matrix still defines this candidate's contracts.
+            ->withTrashed();
+    }
+
+    /**
+     * Create a candidate from submitted data. Agency link flow keys:
+     * "offer_ids" (picked offers) and "offer_data" (answers per offer id).
+     */
+    public static function createWithOffers(array $data): self
+    {
+        $offerIds = \Illuminate\Support\Arr::pull($data, 'offer_ids', []);
+        $offerData = \Illuminate\Support\Arr::pull($data, 'offer_data', []);
+
+        $candidate = static::create($data);
+
+        if (! empty($offerIds)) {
+            $candidate->offers()->sync(collect($offerIds)->mapWithKeys(fn ($id) => [
+                $id => ['data' => $offerData[$id] ?? []],
+            ])->all());
+        }
+
+        return $candidate;
+    }
+
+    /**
+     * Contract templates this candidate must sign: for each company of the
+     * picked offers, its templates matching the candidate's status (AUTO/VDI;
+     * a template without status serves both). Candidates created before the
+     * offer catalog get the contracts of the form they submitted.
+     *
+     * @return \Illuminate\Support\Collection<int, \App\Modules\Forms\Models\FormContract>
+     */
+    public function contractDefinitions(): \Illuminate\Support\Collection
+    {
+        $this->loadMissing('offers.company.contracts');
+
+        if ($this->offers->isNotEmpty()) {
+            return $this->offers
+                ->pluck('company')
+                ->filter()
+                ->unique('id')
+                ->sortBy('name')
+                ->flatMap(fn ($company) => $company->contracts->filter(
+                    fn ($contract) => ! $contract->work_status
+                        || ! $this->work_status
+                        || $contract->work_status === $this->work_status
+                ))
+                ->values();
+        }
+
+        $this->loadMissing('form.contracts');
+
+        return collect($this->form?->contracts ?? []);
+    }
+
+    /**
+     * Form answers a contract is filled from: the shared answers (base and
+     * status sections) plus the answers to the offer sections of the
+     * contract's company only.
+     */
+    public function dataForContract(?\App\Modules\Forms\Models\FormContract $contract): array
+    {
+        $data = $this->data ?? [];
+
+        if (! $contract?->company_id) {
+            return $data;
+        }
+
+        $this->loadMissing('offers');
+
+        foreach ($this->offers->where('company_id', $contract->company_id) as $offer) {
+            $data = array_merge($data, $offer->pivot->data ?? []);
+        }
+
+        return $data;
+    }
+
+    /**
+     * Candidates a recruiter holding one of $roleIds may see: through the
+     * agency's role, or the legacy form's role.
+     */
+    public function scopeVisibleToRoles($query, $roleIds)
+    {
+        return $query->where(function ($q) use ($roleIds) {
+            $q->whereHas('agency', fn ($a) => $a->whereIn('role_id', $roleIds))
+                ->orWhereHas('form', fn ($f) => $f->whereIn('role_id', $roleIds));
+        });
+    }
+
+    public function isVisibleToRoles($roleIds): bool
+    {
+        $roleIds = collect($roleIds);
+
+        return ($this->agency?->role_id && $roleIds->contains($this->agency->role_id))
+            || ($this->form?->role_id && $roleIds->contains($this->form->role_id));
     }
 
     public function assignedTo()

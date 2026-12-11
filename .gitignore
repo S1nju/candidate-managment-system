@@ -1,0 +1,10 @@
+.agents/
+graphify-out/
+
+# Local secrets
+src/.env
+
+# Local tooling
+.claude/
+skills-lock.json
+.playwright-mcp/

@@ -3,7 +3,6 @@
 namespace App\Modules\Forms\Services;
 
 use App\Modules\Candidates\Models\Candidate;
-use App\Modules\Forms\Models\Form;
 use App\Modules\Forms\Models\FormContract;
 use App\Modules\Forms\Models\GeneratedContract;
 use App\Modules\Forms\Models\LibraryDocument;
@@ -18,16 +17,7 @@ class ContractGenerationService
      */
     public function generateForCandidate(Candidate $candidate)
     {
-        if (! $candidate->form_id) {
-            return;
-        }
-
-        $form = Form::with('contracts')->find($candidate->form_id);
-        if (! $form || $form->contracts->isEmpty()) {
-            return;
-        }
-
-        foreach ($form->contracts as $contract) {
+        foreach ($candidate->contractDefinitions() as $contract) {
             try {
                 $this->generateContract($candidate, $contract);
             } catch (\Exception $e) {
@@ -47,7 +37,7 @@ class ContractGenerationService
         Storage::disk('secure')->put($fileName, $content);
 
         // Re-resolve data for snapshot (or return it from generateContent, but for now simple re-resolve is cheap)
-        $data = $this->resolvePlaceholders($candidate, $formContract->placeholders);
+        $data = $this->resolvePlaceholders($candidate, $formContract->placeholders, $formContract);
 
         GeneratedContract::create([
             'candidate_id' => $candidate->id,
@@ -70,9 +60,7 @@ class ContractGenerationService
         $regenerated = 0;
         $skipped = 0;
 
-        $candidate->loadMissing('form.contracts');
-
-        foreach ($candidate->form?->contracts ?? [] as $contract) {
+        foreach ($candidate->contractDefinitions() as $contract) {
             $existing = GeneratedContract::where('candidate_id', $candidate->id)
                 ->where('form_contract_id', $contract->id)
                 ->get();
@@ -129,7 +117,7 @@ class ContractGenerationService
 
             $fullPath = Storage::disk('secure')->path($templatePath);
 
-            $data = $this->resolvePlaceholders($candidate, $formContract->placeholders);
+            $data = $this->resolvePlaceholders($candidate, $formContract->placeholders, $formContract);
 
             $pdf = new TcpdfFpdi;
             $pdf->SetAutoPageBreak(false); // CRITICAL: Prevent auto page breaks when placing elements near bottom
@@ -257,8 +245,11 @@ class ContractGenerationService
     }
 
     /**
-     * Determine which library documents should be merged onto this contract,
-     * based on the candidate's submitted form data and the contract's annex rules.
+     * Determine which library documents should be merged onto this contract.
+     *
+     * Catalog flow: the pricing grids of the offers the candidate picked for
+     * this contract's company. Legacy flow: the contract's annex rules,
+     * matched against the candidate's submitted form data.
      *
      * Rule shape: { field_name, operator: 'equals'|'not_equals'|'contains'|'in', value, document_ids: [] }
      *
@@ -266,6 +257,22 @@ class ContractGenerationService
      */
     public function resolveAnnexDocuments(Candidate $candidate, FormContract $formContract)
     {
+        $candidate->loadMissing('offers.product', 'offers.grid');
+
+        if ($candidate->offers->isNotEmpty()) {
+            if (! $formContract->company_id) {
+                return collect();
+            }
+
+            return $candidate->offers
+                ->where('company_id', $formContract->company_id)
+                ->sortBy(fn ($offer) => $offer->product?->name)
+                ->map(fn ($offer) => $offer->grid)
+                ->filter()
+                ->unique('id')
+                ->values();
+        }
+
         $rules = $formContract->annex_rules ?? [];
         if (empty($rules)) {
             return collect();
@@ -388,21 +395,13 @@ class ContractGenerationService
      */
     public function getCandidateDataWithPlaceholders(Candidate $candidate): array
     {
-        if (! $candidate->form_id) {
-            return [];
-        }
-
-        $form = Form::with('contracts')->find($candidate->form_id);
-        if (! $form || $form->contracts->isEmpty()) {
-            return [];
-        }
-
         $result = [];
-        foreach ($form->contracts as $contract) {
+        foreach ($candidate->contractDefinitions() as $contract) {
             $result[] = [
                 'contract_id' => $contract->id,
+                'name' => $contract->company ? "{$contract->company->name} — {$contract->name}" : $contract->name,
                 'template_path' => $contract->template_path,
-                'data' => $this->resolvePlaceholders($candidate, $contract->placeholders),
+                'data' => $this->resolvePlaceholders($candidate, $contract->placeholders, $contract),
                 'placeholders' => array_merge(
                     $contract->placeholders ?? [],
                     $this->annexSignaturePlaceholders($candidate, $contract),
@@ -519,10 +518,18 @@ class ContractGenerationService
     /**
      * Resolve placeholders to actual values.
      */
-    public function resolvePlaceholders(Candidate $candidate, ?array $mappings): array
+    public function resolvePlaceholders(Candidate $candidate, ?array $mappings, ?FormContract $contract = null): array
     {
         if (empty($mappings)) {
             return [];
+        }
+
+        if ($contract?->company_id) {
+            // A company contract sees the answers to its own offer sections
+            // only; work on a copy so the candidate model keeps its data.
+            $scoped = clone $candidate;
+            $scoped->data = $candidate->dataForContract($contract);
+            $candidate = $scoped;
         }
 
         $resolved = [];

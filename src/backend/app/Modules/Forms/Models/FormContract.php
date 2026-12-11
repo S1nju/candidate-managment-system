@@ -17,6 +17,8 @@ class FormContract extends Model
 
     protected $fillable = [
         'form_id',
+        'company_id',
+        'work_status',
         'name',
         'description',
         'template_path',
@@ -35,6 +37,11 @@ class FormContract extends Model
     public function form(): BelongsTo
     {
         return $this->belongsTo(Form::class);
+    }
+
+    public function company(): BelongsTo
+    {
+        return $this->belongsTo(\App\Modules\Catalog\Models\Company::class);
     }
 
     public function generatedContracts(): HasMany
