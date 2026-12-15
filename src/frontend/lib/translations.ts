@@ -412,6 +412,7 @@ export const translations = {
             title: "Candidates",
             subtitle: "Manage candidate applications and contracts.",
             list: {
+                agency: "Application agency",
                 search_placeholder: "Search candidates...",
                 filter_status: "Filter by status",
                 all_statuses: "All Statuses",
@@ -1167,6 +1168,7 @@ export const translations = {
             title: "Candidats",
             subtitle: "Gérer les candidatures et les contrats.",
             list: {
+                agency: "Agence de candidature",
                 search_placeholder: "Rechercher des candidats...",
                 filter_status: "Filtrer par statut",
                 all_statuses: "Tous les statuts",
