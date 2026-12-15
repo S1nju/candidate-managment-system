@@ -25,6 +25,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   UserIcon,
+  MapPinIcon,
   Search,
   Filter,
   EyeIcon,
@@ -63,6 +64,7 @@ interface Candidate {
   contract_status?: string
   work_status?: "auto" | "vdi" | null
   offers?: { id: number; company?: { id: number; name: string; color: string | null } | null }[]
+  agency?: { id: number; name: string } | null
 }
 
 type CompanyTag = { id: number; name: string; color: string | null }
@@ -273,11 +275,19 @@ export function CandidateList() {
                     </TableCell>
                   )}
                   <TableCell className="font-medium p-0">
-                    <Link href={`/dashboard/candidates/${c.id}`} className="flex items-center gap-3 p-4 hover:underline">
+                    <Link href={`/dashboard/candidates/${c.id}`} className="group flex items-center gap-3 p-4">
                       <div className="p-2 rounded-lg bg-muted">
                         <UserIcon className="w-4 h-4" />
                       </div>
-                      <span className="font-semibold">{getCandidateDisplayName(c)}</span>
+                      <span className="flex min-w-0 flex-col">
+                        <span className="font-semibold group-hover:underline">{getCandidateDisplayName(c)}</span>
+                        {c.agency?.name && (
+                          <span className="flex items-center gap-1 text-xs font-normal text-muted-foreground" title={t("candidates.list.agency")}>
+                            <MapPinIcon className="h-3 w-3 shrink-0" />
+                            <span className="truncate">{c.agency.name}</span>
+                          </span>
+                        )}
+                      </span>
                     </Link>
                   </TableCell>
                   <TableCell>
