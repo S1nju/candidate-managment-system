@@ -76,7 +76,7 @@ const fr: WikiContent = {
             "Vérifier la candidature (statut « À vérifier »).",
             "Envoyer la demande de signature au candidat.",
             "Le candidat signe : le statut passe à « En attente de l'admin ».",
-            "L'administrateur contresigne (signature et paraphes) : le contrat est « Signé ».",
+            "L'administrateur contresigne (signature et paraphes) dans une fenêtre plein écran. S'il y a plusieurs contrats, « Signer et passer au suivant » enchaîne directement sur le contrat suivant ; une fois le dernier signé, le contrat est « Signé ».",
           ],
         },
       ],
@@ -224,7 +224,7 @@ const fr: WikiContent = {
         },
       ],
       tips: [
-        "Les paraphes de l'administrateur sont apposés au moment de la contresignature, sur la page de signature admin.",
+        "Les paraphes de l'administrateur sont apposés au moment de la contresignature, sur la page de signature admin. L'administrateur choisit son style d'écriture ; ses initiales et sa police sont reprises pour les paraphes suivants, y compris sur les contrats enchaînés.",
         "Les zones du candidat (signature, initiales, champ texte) sont remplies par le candidat sur sa page de signature.",
       ],
     },
@@ -341,7 +341,7 @@ const fr: WikiContent = {
           title: "Côté candidat",
           steps: [
             "Le candidat ouvre le lien et parcourt chaque document.",
-            "Il remplit les zones surlignées : signature, initiales (une par une), zones de texte libre (texte sur plusieurs lignes).",
+            "Il remplit les zones surlignées : signature, initiales (une par une), zones de texte libre (texte sur plusieurs lignes). Pour la signature et les initiales, il choisit un style d'écriture parmi cinq polices manuscrites ; les initiales et la police choisies sont reprises dans la zone d'initiales suivante, il n'a plus qu'à valider.",
             "Une fois tout signé, le dossier passe « En attente de l'admin ».",
           ],
         },
@@ -418,7 +418,7 @@ const en: WikiContent = {
             "Review the application (status \"To review\").",
             "Send the signature request to the candidate.",
             "The candidate signs: status becomes \"Waiting for admin\".",
-            "The admin countersigns (signature and initials): the contract is \"Signed\".",
+            "The admin countersigns (signature and initials) in a full-screen view. With several contracts, \"Sign and go to next\" moves straight to the next one; once the last is signed, the contract is \"Signed\".",
           ],
         },
       ],
@@ -559,7 +559,7 @@ const en: WikiContent = {
         },
       ],
       tips: [
-        "Admin initials are applied when countersigning, on the admin signing page.",
+        "Admin initials are applied when countersigning, on the admin signing page. The admin picks a handwriting font; their initials and font are pre-filled for the next initials boxes, including on chained contracts.",
         "Candidate boxes (signature, initials, text field) are filled in by the candidate on their signing page.",
       ],
     },
@@ -675,7 +675,7 @@ const en: WikiContent = {
           title: "Candidate side",
           steps: [
             "The candidate opens the link and goes through each document.",
-            "They fill the highlighted boxes: signature, initials (one by one), free text boxes (multi-line text).",
+            "They fill the highlighted boxes: signature, initials (one by one), free text boxes (multi-line text). For signature and initials they pick one of five handwriting fonts; the chosen initials and font are pre-filled in the next initials box, so a single click confirms it.",
             "Once everything is signed, the file becomes \"Waiting for admin\".",
           ],
         },
