@@ -19,15 +19,19 @@ interface PDFViewerProps {
     page?: number
     onPageChange?: (page: number) => void
     onNumPagesChange?: (numPages: number) => void
+    /** Fit the whole page in the viewer (width AND height) so no scrolling is needed. */
+    fitPage?: boolean
     children?: React.ReactNode // Overlays (signature boxes, stamps…)
 }
 
-export function PDFViewer({ fileUrl, page, onPageChange, onNumPagesChange, children }: PDFViewerProps) {
+export function PDFViewer({ fileUrl, page, onPageChange, onNumPagesChange, fitPage = false, children }: PDFViewerProps) {
     const { t } = useLanguage()
     const [numPages, setNumPages] = useState<number>(0)
     const [pageNumber, setPageNumber] = useState<number>(1)
     const [scale, setScale] = useState<number>(1.0)
-    const [containerWidth, setContainerWidth] = useState<number>(0)
+    const [containerSize, setContainerSize] = useState<{ width: number, height: number }>({ width: 0, height: 0 })
+    // Height / width ratio of the current page (A4 portrait by default)
+    const [pageRatio, setPageRatio] = useState<number>(Math.SQRT2)
     const containerRef = useRef<HTMLDivElement>(null)
 
     const fileConfig = useMemo(() => ({
@@ -39,12 +43,17 @@ export function PDFViewer({ fileUrl, page, onPageChange, onNumPagesChange, child
     useEffect(() => {
         const el = containerRef.current
         if (!el) return
-        const observer = new ResizeObserver(([entry]) => setContainerWidth(entry.contentRect.width))
+        const observer = new ResizeObserver(([entry]) => setContainerSize({ width: entry.contentRect.width, height: entry.contentRect.height }))
         observer.observe(el)
         return () => observer.disconnect()
     }, [])
 
-    const pageWidth = containerWidth > 0 ? Math.min(containerWidth - 32, MAX_PAGE_WIDTH) : undefined
+    const pageWidth = useMemo(() => {
+        if (containerSize.width <= 0) return undefined
+        const byWidth = Math.min(containerSize.width - 32, MAX_PAGE_WIDTH)
+        if (!fitPage || containerSize.height <= 0) return byWidth
+        return Math.max(200, Math.min(byWidth, (containerSize.height - 32) / pageRatio))
+    }, [containerSize, fitPage, pageRatio])
 
     function onDocumentLoadSuccess({ numPages }: { numPages: number }) {
         setNumPages(numPages)
@@ -133,8 +142,11 @@ export function PDFViewer({ fileUrl, page, onPageChange, onNumPagesChange, child
                                 scale={scale}
                                 renderTextLayer={true}
                                 renderAnnotationLayer={true}
+                                onLoadSuccess={(p) => {
+                                    if (p.originalWidth > 0) setPageRatio(p.originalHeight / p.originalWidth)
+                                }}
                             />
-                            <div className="absolute inset-0 overflow-hidden">
+                            <div data-pdf-overlay className="absolute inset-0 overflow-hidden">
                                 {children}
                             </div>
                         </div>

@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react"
 import { useParams } from "next/navigation"
 import dynamic from "next/dynamic"
-import { HandwrittenSignatureDialog } from "@/components/signing/handwritten-signature-dialog"
+import { HandwrittenSignatureDialog, type HandwritingChoice } from "@/components/signing/handwritten-signature-dialog"
 import { PublicPageControls } from "@/components/public-page-controls"
 import { useLanguage } from "@/context/language-context"
 import { Button } from "@/components/ui/button"
@@ -51,7 +51,11 @@ export default function PublicSignContractPage() {
     const [signatures, setSignatures] = useState<SignatureSlot[]>([])
 
     const [showSignaturePad, setShowSignaturePad] = useState(false)
+    // Last text + font chosen per mode: pre-fills the next signature / initials box
+    const [lastChoice, setLastChoice] = useState<Partial<Record<"signature" | "initials", HandwritingChoice>>>({})
     const [signingSignatureIdx, setSigningSignatureIdx] = useState<number | null>(null)
+    const handwritingMode: "signature" | "initials" =
+        signingSignatureIdx !== null && signatures[signingSignatureIdx]?.field_name === "initials" ? "initials" : "signature"
     const [isSaving, setIsSaving] = useState(false)
     const [isFullySigned, setIsFullySigned] = useState(false)
     const [isCurrentSigned, setIsCurrentSigned] = useState(false)
@@ -105,17 +109,19 @@ export default function PublicSignContractPage() {
             return
         }
 
+        // Legacy "custom_text" boxes are candidate free-text zones too
+        const fieldOf = (p: any) => p.placeholder === "custom_text" ? "text_input" : p.field_name
         const candidateBoxes = (current.placeholders || []).filter((p: any) =>
             p.position
             && p.source !== "static_signature"
-            && ["signature", "initials", "text_input"].includes(p.field_name)
+            && ["signature", "initials", "text_input"].includes(fieldOf(p))
         )
 
         setSignatures(candidateBoxes.map((p: any) => ({
-            type: p.field_name === "text_input" ? "text" : "drawn",
+            type: fieldOf(p) === "text_input" ? "text" : "drawn",
             value: "",
             placeholder_name: p.placeholder,
-            field_name: p.field_name,
+            field_name: fieldOf(p),
             label: p.label,
             placement: { x: p.position.x, y: p.position.y, page: p.position.page, width: p.position.width, height: p.position.height }
         })))
@@ -360,7 +366,7 @@ export default function PublicSignContractPage() {
                                         return (
                                             <div
                                                 key={idx}
-                                                className={cn("absolute z-10 rounded-sm flex items-center", slot.value ? OVERLAY_FILLED : OVERLAY_EMPTY)}
+                                                className={cn("absolute z-10 rounded-sm flex", slot.value ? OVERLAY_FILLED : OVERLAY_EMPTY)}
                                                 style={{
                                                     ...baseStyle,
                                                     width: `${slot.placement.width ?? 30}%`,
@@ -368,17 +374,16 @@ export default function PublicSignContractPage() {
                                                     minHeight: "32px",
                                                 }}
                                             >
-                                                <input
-                                                    type="text"
+                                                <textarea
                                                     value={slot.value}
-                                                    maxLength={200}
+                                                    maxLength={2000}
                                                     placeholder={slot.label || t("public_sign.type_here")}
                                                     aria-label={slot.label || t("public_sign.type_here")}
                                                     onChange={e => {
                                                         const value = e.target.value
                                                         setSignatures(prev => prev.map((s, i) => i === idx ? { ...s, value } : s))
                                                     }}
-                                                    className="w-full h-full bg-transparent px-2 text-sm font-medium text-neutral-900 placeholder:text-neutral-700 outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                    className="w-full h-full resize-none overflow-y-auto bg-transparent px-2 py-1 text-sm leading-snug font-medium text-neutral-900 placeholder:text-neutral-700 outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                                 />
                                             </div>
                                         )
@@ -473,20 +478,23 @@ export default function PublicSignContractPage() {
 
             <HandwrittenSignatureDialog
                 open={showSignaturePad}
-                mode={signingSignatureIdx !== null && signatures[signingSignatureIdx]?.field_name === "initials" ? "initials" : "signature"}
+                mode={handwritingMode}
                 defaultText={candidateName}
+                initialChoice={lastChoice[handwritingMode]}
                 onOpenChange={(open) => {
                     if (!open) {
                         setShowSignaturePad(false)
                         setSigningSignatureIdx(null)
                     }
                 }}
-                onConfirm={(dataUrl) => {
+                onConfirm={(dataUrl, choice) => {
+                    setLastChoice(prev => ({ ...prev, [handwritingMode]: choice }))
                     if (signingSignatureIdx !== null) {
                         const fieldName = signatures[signingSignatureIdx]?.field_name
-                        // Reuse on every other empty box of the same kind (signature / initials)
+                        // A signature is reused on every other empty signature box;
+                        // initials are placed one box at a time
                         setSignatures(prev => prev.map((s, i) =>
-                            i === signingSignatureIdx || (s.field_name === fieldName && !s.value)
+                            i === signingSignatureIdx || (fieldName === "signature" && s.field_name === fieldName && !s.value)
                                 ? { ...s, type: "drawn", value: dataUrl }
                                 : s
                         ))

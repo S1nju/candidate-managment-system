@@ -76,7 +76,7 @@ const fr: WikiContent = {
             "Vérifier la candidature (statut « À vérifier »).",
             "Envoyer la demande de signature au candidat.",
             "Le candidat signe : le statut passe à « En attente de l'admin ».",
-            "L'administrateur contresigne (signature et paraphes) : le contrat est « Signé ».",
+            "L'administrateur contresigne (signature et paraphes) dans une fenêtre plein écran. S'il y a plusieurs contrats, « Signer et passer au suivant » enchaîne directement sur le contrat suivant ; une fois le dernier signé, le contrat est « Signé ».",
           ],
         },
       ],
@@ -198,11 +198,11 @@ const fr: WikiContent = {
         {
           title: "Placer un élément",
           steps: [
-            "Colonne de gauche : cliquer sur un champ du formulaire ou sur un outil (signature ou initiales du candidat, champ texte du candidat, signature ou paraphe de l'administrateur, date du jour, texte libre, signature de la société).",
+            "Colonne de gauche : cliquer sur un champ du formulaire ou sur un outil (signature ou initiales du candidat, zone de texte libre du candidat, signature ou paraphe de l'administrateur, date du jour, signature de la société).",
             "L'élément apparaît sur la page affichée : le glisser à sa place.",
-            "Code couleur : bleu = à remplir par le candidat, orange = à remplir par l'administrateur, gris = rempli automatiquement (réponses du formulaire, date, texte libre).",
+            "Code couleur : bleu = à remplir par le candidat, orange = à remplir par l'administrateur, gris = rempli automatiquement (réponses du formulaire, date).",
             "Texte : le point bleu marque le début du texte, à placer au début de la ligne pointillée du contrat.",
-            "Signature, paraphe ou initiales : la zone est centrée sur sa position. La poignée en bas à droite change sa taille.",
+            "Signature, paraphe, initiales ou zone de texte libre : la zone est centrée sur sa position. La poignée en bas à droite change sa taille. La zone de texte libre accepte un texte long sur plusieurs lignes : prévoir une zone assez grande, la police est réduite si le texte déborde.",
           ],
         },
         {
@@ -224,7 +224,7 @@ const fr: WikiContent = {
         },
       ],
       tips: [
-        "Les paraphes de l'administrateur sont apposés au moment de la contresignature, sur la page de signature admin.",
+        "Les paraphes de l'administrateur sont apposés au moment de la contresignature, sur la page de signature admin. L'administrateur choisit son style d'écriture ; ses initiales et sa police sont reprises pour les paraphes suivants, y compris sur les contrats enchaînés.",
         "Les zones du candidat (signature, initiales, champ texte) sont remplies par le candidat sur sa page de signature.",
       ],
     },
@@ -341,7 +341,7 @@ const fr: WikiContent = {
           title: "Côté candidat",
           steps: [
             "Le candidat ouvre le lien et parcourt chaque document.",
-            "Il remplit les zones surlignées : signature, initiales, champs texte.",
+            "Il remplit les zones surlignées : signature, initiales (une par une), zones de texte libre (texte sur plusieurs lignes). Pour la signature et les initiales, il choisit un style d'écriture parmi cinq polices manuscrites ; les initiales et la police choisies sont reprises dans la zone d'initiales suivante, il n'a plus qu'à valider.",
             "Une fois tout signé, le dossier passe « En attente de l'admin ».",
           ],
         },
@@ -350,7 +350,7 @@ const fr: WikiContent = {
           steps: [
             "Sur la fiche, ouvrir la signature du contrat.",
             "Zones « Tampon » : cliquer sur une zone vide puis choisir une signature enregistrée. Cliquer sur une signature remplit toutes les zones vides.",
-            "Zones « Paraphe » : cliquer sur une zone vide, vérifier les initiales proposées puis valider. Le même paraphe est apposé sur toutes les zones de paraphe vides.",
+            "Zones « Paraphe » : cliquer sur une zone vide, vérifier les initiales proposées puis valider. Chaque zone de paraphe se remplit séparément.",
             "Valider pour signer le contrat, ou le rejeter avec un motif.",
           ],
         },
@@ -418,7 +418,7 @@ const en: WikiContent = {
             "Review the application (status \"To review\").",
             "Send the signature request to the candidate.",
             "The candidate signs: status becomes \"Waiting for admin\".",
-            "The admin countersigns (signature and initials): the contract is \"Signed\".",
+            "The admin countersigns (signature and initials) in a full-screen view. With several contracts, \"Sign and go to next\" moves straight to the next one; once the last is signed, the contract is \"Signed\".",
           ],
         },
       ],
@@ -533,11 +533,11 @@ const en: WikiContent = {
         {
           title: "Place an element",
           steps: [
-            "Left column: click a form field or a tool (candidate signature / initials, candidate text field, admin signature / initials, today's date, free text, company signature).",
+            "Left column: click a form field or a tool (candidate signature / initials, candidate free text box, admin signature / initials, today's date, company signature).",
             "It appears on the current page: drag it into place.",
-            "Colour code: blue = filled in by the candidate, orange = filled in by the admin, grey = filled in automatically (form answers, date, free text).",
+            "Colour code: blue = filled in by the candidate, orange = filled in by the admin, grey = filled in automatically (form answers, date).",
             "Text: the blue dot marks where the text starts; put it at the start of the dotted line.",
-            "Signature / initials boxes are centered on their position; the bottom-right handle resizes them.",
+            "Signature, initials and free text boxes are centered on their position; the bottom-right handle resizes them. The free text box takes long, multi-line text: make it large enough, the font shrinks if the text overflows.",
           ],
         },
         {
@@ -559,7 +559,7 @@ const en: WikiContent = {
         },
       ],
       tips: [
-        "Admin initials are applied when countersigning, on the admin signing page.",
+        "Admin initials are applied when countersigning, on the admin signing page. The admin picks a handwriting font; their initials and font are pre-filled for the next initials boxes, including on chained contracts.",
         "Candidate boxes (signature, initials, text field) are filled in by the candidate on their signing page.",
       ],
     },
@@ -675,7 +675,7 @@ const en: WikiContent = {
           title: "Candidate side",
           steps: [
             "The candidate opens the link and goes through each document.",
-            "They fill the highlighted boxes: signature, initials, text fields.",
+            "They fill the highlighted boxes: signature, initials (one by one), free text boxes (multi-line text). For signature and initials they pick one of five handwriting fonts; the chosen initials and font are pre-filled in the next initials box, so a single click confirms it.",
             "Once everything is signed, the file becomes \"Waiting for admin\".",
           ],
         },
@@ -684,7 +684,7 @@ const en: WikiContent = {
           steps: [
             "On the candidate page, open the contract signing.",
             "\"Stamp\" boxes: click an empty box and pick a saved signature; clicking a signature fills every empty box.",
-            "\"Initials\" boxes: click an empty box, check the suggested initials and confirm; the same initials go on every empty initials box.",
+            "\"Initials\" boxes: click an empty box, check the suggested initials and confirm; each initials box is filled in separately.",
             "Confirm to sign the contract, or reject it with a reason.",
           ],
         },

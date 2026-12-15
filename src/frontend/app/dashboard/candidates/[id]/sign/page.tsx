@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from "react"
 import { useRouter, useParams } from "next/navigation"
 import dynamic from "next/dynamic"
 import { Button } from "@/components/ui/button"
-import { ArrowLeft, Save, X, Download, Shield } from "lucide-react"
+import { ArrowLeft, Save, X, Download, Shield, ChevronRight } from "lucide-react"
 import axios from "@/lib/axios"
 import { useToast } from "@/hooks/use-toast"
 import { useAuth } from "@/hooks/use-auth"
@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/dialog"
 import { useLanguage } from "@/context/language-context"
 import { getCandidateDisplayName } from "@/lib/candidate-name"
-import { HandwrittenSignatureDialog } from "@/components/signing/handwritten-signature-dialog"
+import { HandwrittenSignatureDialog, type HandwritingChoice } from "@/components/signing/handwritten-signature-dialog"
 
 // Dynamically import PDFViewer to avoid SSR issues
 const PDFViewer = dynamic(
@@ -64,9 +64,13 @@ export default function SignCandidateContractPage({ params }: { params: Promise<
   const [stampTargetIdx, setStampTargetIdx] = useState<number | null>(null)
   const [isSaving, setIsSaving] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
+  // Page the viewer jumps to (first box to fill of the active contract)
+  const [targetPage, setTargetPage] = useState<number | undefined>(undefined)
   const [showSavedSignatures, setShowSavedSignatures] = useState(false)
   // Empty admin initials box the handwriting dialog was opened for
   const [initialsTargetIdx, setInitialsTargetIdx] = useState<number | null>(null)
+  // Last initials text + font: pre-fills every next initials box (kept across chained contracts)
+  const [lastInitials, setLastInitials] = useState<HandwritingChoice | null>(null)
   const [showRejectDialog, setShowRejectDialog] = useState(false)
   const [rejectReason, setRejectReason] = useState("")
   const [isRejecting, setIsRejecting] = useState(false)
@@ -267,6 +271,9 @@ export default function SignCandidateContractPage({ params }: { params: Promise<
       return false;
     })
 
+    // Open the contract directly on the page of its first box
+    setTargetPage(sigPlaceholders.length > 0 ? Math.min(...sigPlaceholders.map((p: any) => Number(p.position.page) || 1)) : 1)
+
     if (sigPlaceholders.length > 0) {
       setSignatures(sigPlaceholders.map((p: any) => ({
         type: "drawn",
@@ -314,8 +321,19 @@ export default function SignCandidateContractPage({ params }: { params: Promise<
           "Accept": "application/json"
         }
       })
-      toast({ title: t("candidates.sign.toasts.success"), description: t("candidates.sign.toasts.signed") })
-      router.push(`/dashboard/candidates`)
+      // Chain to the next contract still to sign instead of leaving the page
+      const signedId = activeContractId
+      const next = contracts.find(c => c.id !== signedId && c.status !== 'signed')
+      setContracts(prev => prev.map(c => c.id === signedId ? { ...c, status: 'signed' } : c))
+      if (next) {
+        toast({ title: t("candidates.sign.toasts.success"), description: t("candidates.sign.toasts.next_contract").replace("{name}", next.name) })
+        // The backend releases the lock after each signature: take it back for the next one
+        await acquireLock()
+        setActiveContractId(next.id)
+      } else {
+        toast({ title: t("candidates.sign.toasts.success"), description: t("candidates.sign.toasts.signed") })
+        router.push(`/dashboard/candidates/${id}`)
+      }
     } catch (error: any) {
       if (error.response?.status === 409) {
         toast({ title: t("candidates.sign.toasts.locked"), description: error.response.data.message, variant: "destructive" })
@@ -375,12 +393,16 @@ export default function SignCandidateContractPage({ params }: { params: Promise<
   }
 
   const containerRef = useRef<HTMLDivElement>(null)
+  // Rendered page (overlay layer) the dragged box lives on: positions are % of the page, not of the column
+  const pageRectRef = useRef<DOMRect | null>(null)
+  const pageRectOf = (el: HTMLElement) =>
+    (el.closest("[data-pdf-overlay]") as HTMLElement | null)?.getBoundingClientRect() ?? containerRef.current?.getBoundingClientRect() ?? null
 
   // Resize a stamp from its corner handle. Width is a % of the page, kept centred on (x, y) like the PDF generator.
   const startResize = (e: React.MouseEvent, idx: number) => {
     e.preventDefault()
     e.stopPropagation()
-    const rect = containerRef.current?.getBoundingClientRect()
+    const rect = pageRectOf(e.currentTarget as HTMLElement)
     if (!rect) return
     const startX = e.clientX
     const startWidth = signatures[idx]?.placement.width ?? DEFAULT_STAMP_WIDTH
@@ -400,8 +422,8 @@ export default function SignCandidateContractPage({ params }: { params: Promise<
   useEffect(() => {
     if (draggingSignatureIdx === null) return
     const handleMove = (e: MouseEvent) => {
-      if (!containerRef.current) return
-      const rect = containerRef.current.getBoundingClientRect()
+      const rect = pageRectRef.current ?? containerRef.current?.getBoundingClientRect()
+      if (!rect) return
       const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100))
       const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100))
       setSignatures(prev => prev.map((sig, idx) =>
@@ -498,13 +520,16 @@ export default function SignCandidateContractPage({ params }: { params: Promise<
   const activeContract = contracts.find(c => c.id === activeContractId);
   // If global is signed, treat everything as signed (legacy support + strictly read-only)
   const isContractSigned = isGlobalSigned || (activeContract ? activeContract.status === 'signed' : false);
+  const activeIndex = contracts.findIndex(c => c.id === activeContractId)
+  const hasNextToSign = contracts.some(c => c.id !== activeContractId && c.status !== 'signed')
 
   return (
-    <div className="h-full flex flex-col bg-muted/10">
+    // Full-screen pop-in: covers the dashboard chrome so the contract fits without page scroll
+    <div className="fixed inset-0 z-50 h-dvh flex flex-col bg-background">
       {/* Header */}
-      <div className=" px-6 py-3 flex items-center justify-between bg-background  top-0 z-10">
+      <div className="px-4 py-2 flex flex-wrap items-center justify-between gap-2 border-b bg-background">
         <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" onClick={() => router.back()} type="button">
+          <Button variant="ghost" size="icon" onClick={() => router.push(`/dashboard/candidates/${id}`)} type="button" aria-label={t("common.close")}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div>
@@ -516,7 +541,14 @@ export default function SignCandidateContractPage({ params }: { params: Promise<
                 </Badge>
               )}
             </h1>
-            <p className="text-xs text-muted-foreground">{candidate ? getCandidateDisplayName(candidate) : ""}</p>
+            <p className="text-xs text-muted-foreground">
+              {candidate ? getCandidateDisplayName(candidate) : ""}
+              {contracts.length > 1 && activeContract && (
+                <span className="ml-2 font-medium text-foreground">
+                  {t("candidates.sign.contract_step").replace("{current}", String(activeIndex + 1)).replace("{total}", String(contracts.length))} · {activeContract.name}
+                </span>
+              )}
+            </p>
           </div>
           {activeUsers.filter(u => u.id !== user?.id).length > 0 && (
             <div className="flex -space-x-2 overflow-hidden ml-4 items-center">
@@ -543,14 +575,14 @@ export default function SignCandidateContractPage({ params }: { params: Promise<
           </Button>
           {!isContractSigned && (
             <Button onClick={handleSave} disabled={signatures.length === 0 || isSaving} className="font-bold">
-              <Save className="mr-2 h-4 w-4" />
-              {isSaving ? t("candidates.sign.finalizing") : t("candidates.sign.finalize")}
+              {hasNextToSign ? <ChevronRight className="mr-2 h-4 w-4" /> : <Save className="mr-2 h-4 w-4" />}
+              {isSaving ? t("candidates.sign.finalizing") : hasNextToSign ? t("candidates.sign.sign_and_next") : t("candidates.sign.finalize")}
             </Button>
           )}
         </div>
       </div>
 
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-5 gap-0 overflow-hidden relative">
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-5 gap-0 overflow-hidden relative">
         <div
           ref={containerRef}
           className="lg:col-span-4 h-full border-r bg-muted/20 relative overflow-hidden"
@@ -558,7 +590,7 @@ export default function SignCandidateContractPage({ params }: { params: Promise<
           {loadingContract && <div>{t("candidates.sign.loading_pdf")}</div>}
 
           {!loadingContract && pdfUrl && (
-            <PDFViewer fileUrl={pdfUrl} onPageChange={setCurrentPage}>
+            <PDFViewer key={activeContractId ?? 0} fileUrl={pdfUrl} page={targetPage} onPageChange={setCurrentPage} fitPage>
               {!isContractSigned && signatures.map((sig, idx) => (
                 sig.placement?.page === currentPage && (
                   <div
@@ -573,6 +605,7 @@ export default function SignCandidateContractPage({ params }: { params: Promise<
                     }}
                     onMouseDown={e => {
                       e.preventDefault();
+                      pageRectRef.current = pageRectOf(e.currentTarget);
                       // Empty box: pick a stamp for THIS specific box. Filled box: allow moving it.
                       setDraggingSignatureIdx(idx);
                       if (!sig.value) {
@@ -615,7 +648,7 @@ export default function SignCandidateContractPage({ params }: { params: Promise<
 
 
         {!isContractSigned && (
-          <div className="hidden lg:block col-span-1 border-l bg-background p-4 shadow-xl z-20">
+          <div className="hidden lg:block col-span-1 border-l bg-background p-4 shadow-xl z-20 overflow-y-auto">
             {contracts.length > 1 && (
               <div className="mb-6 border-b pb-6">
                 <div className="text-xs font-semibold text-muted-foreground mb-3">{t("candidates.sign.contracts")}</div>
@@ -698,13 +731,13 @@ export default function SignCandidateContractPage({ params }: { params: Promise<
         open={initialsTargetIdx !== null}
         mode="initials"
         defaultText={user?.name ?? ""}
+        initialChoice={lastInitials}
         onOpenChange={(o) => { if (!o) setInitialsTargetIdx(null) }}
-        onConfirm={(dataUrl) => {
-          // Same initials on every empty admin initials box
+        onConfirm={(dataUrl, choice) => {
+          setLastInitials(choice)
+          // Each initials box is initialled on its own (no copy to the other boxes)
           setSignatures(prev => prev.map((s, i) =>
-            i === initialsTargetIdx || (s.field_name === 'admin_initials' && s.value === "")
-              ? { ...s, value: dataUrl, type: "drawn" }
-              : s))
+            i === initialsTargetIdx ? { ...s, value: dataUrl, type: "drawn" } : s))
           setInitialsTargetIdx(null)
         }}
       />

@@ -329,6 +329,28 @@ class CandidateSigningService
         return array_values($attachments);
     }
 
+    /**
+     * Write candidate free text inside its box (centred on x, y), wrapping lines and
+     * shrinking the font so that long answers stay within the box.
+     *
+     * @param  array{width: float|int, height?: float|int|null}  $placement  box size in percent of the page
+     * @param  array{width: float, height: float}  $size  page size
+     */
+    protected function writeTextZone(TcpdfFpdi $pdf, string $text, float $x, float $y, array $placement, array $size): void
+    {
+        $w = ($placement['width'] / 100) * $size['width'];
+        $h = (($placement['height'] ?? 4) / 100) * $size['height'];
+
+        $fontSize = 10.0;
+        $pdf->SetFont('helvetica', '', $fontSize);
+        while ($fontSize > 5 && $pdf->getStringHeight($w, $text) > $h) {
+            $fontSize -= 0.5;
+            $pdf->SetFont('helvetica', '', $fontSize);
+        }
+
+        $pdf->MultiCell($w, $h, $text, 0, 'L', false, 1, max(0, $x - ($w / 2)), max(0, $y - ($h / 2)), true, 0, false, true, $h, 'T', false);
+    }
+
     protected function embedSignatures(string $sourcePath, string $destPath, array $overlays): void
     {
         $pdf = new TcpdfFpdi;
@@ -445,12 +467,15 @@ class CandidateSigningService
                             Log::error('Failed to embed signature: '.$e->getMessage());
                         }
                     } else {
-                        Log::info("EmbedSignatures: Embedding text: {$overlay['value']}");
-                        // Text is centred on (x, y); honor the box width (percent of page) when the field has one
-                        $textW = isset($overlay['placement']['width']) ? ($overlay['placement']['width'] / 100) * $size['width'] : 40;
-                        $pdf->SetFont(isset($overlay['placement']['width']) ? 'helvetica' : 'courier', 'B', isset($overlay['placement']['width']) ? 11 : 16);
-                        $pdf->SetXY($x - ($textW / 2), $y - 5);
-                        $pdf->Cell($textW, 10, $overlay['value'], 0, 0, 'C', false, '', 1);
+                        Log::info('EmbedSignatures: Embedding text ('.mb_strlen((string) $overlay['value']).' chars)');
+                        if (isset($overlay['placement']['width'])) {
+                            $this->writeTextZone($pdf, (string) $overlay['value'], $x, $y, $overlay['placement'], $size);
+                        } else {
+                            // Legacy text stamp without a box: single line centred on (x, y)
+                            $pdf->SetFont('courier', 'B', 16);
+                            $pdf->SetXY($x - 20, $y - 5);
+                            $pdf->Cell(40, 10, $overlay['value'], 0, 0, 'C', false, '', 1);
+                        }
                     }
                 }
             }
