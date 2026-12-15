@@ -700,11 +700,9 @@ export default function SignCandidateContractPage({ params }: { params: Promise<
         defaultText={user?.name ?? ""}
         onOpenChange={(o) => { if (!o) setInitialsTargetIdx(null) }}
         onConfirm={(dataUrl) => {
-          // Same initials on every empty admin initials box
+          // Each initials box is initialled on its own (no copy to the other boxes)
           setSignatures(prev => prev.map((s, i) =>
-            i === initialsTargetIdx || (s.field_name === 'admin_initials' && s.value === "")
-              ? { ...s, value: dataUrl, type: "drawn" }
-              : s))
+            i === initialsTargetIdx ? { ...s, value: dataUrl, type: "drawn" } : s))
           setInitialsTargetIdx(null)
         }}
       />

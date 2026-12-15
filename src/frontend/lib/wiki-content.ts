@@ -198,11 +198,11 @@ const fr: WikiContent = {
         {
           title: "Placer un élément",
           steps: [
-            "Colonne de gauche : cliquer sur un champ du formulaire ou sur un outil (signature ou initiales du candidat, champ texte du candidat, signature ou paraphe de l'administrateur, date du jour, texte libre, signature de la société).",
+            "Colonne de gauche : cliquer sur un champ du formulaire ou sur un outil (signature ou initiales du candidat, zone de texte libre du candidat, signature ou paraphe de l'administrateur, date du jour, signature de la société).",
             "L'élément apparaît sur la page affichée : le glisser à sa place.",
-            "Code couleur : bleu = à remplir par le candidat, orange = à remplir par l'administrateur, gris = rempli automatiquement (réponses du formulaire, date, texte libre).",
+            "Code couleur : bleu = à remplir par le candidat, orange = à remplir par l'administrateur, gris = rempli automatiquement (réponses du formulaire, date).",
             "Texte : le point bleu marque le début du texte, à placer au début de la ligne pointillée du contrat.",
-            "Signature, paraphe ou initiales : la zone est centrée sur sa position. La poignée en bas à droite change sa taille.",
+            "Signature, paraphe, initiales ou zone de texte libre : la zone est centrée sur sa position. La poignée en bas à droite change sa taille. La zone de texte libre accepte un texte long sur plusieurs lignes : prévoir une zone assez grande, la police est réduite si le texte déborde.",
           ],
         },
         {
@@ -341,7 +341,7 @@ const fr: WikiContent = {
           title: "Côté candidat",
           steps: [
             "Le candidat ouvre le lien et parcourt chaque document.",
-            "Il remplit les zones surlignées : signature, initiales, champs texte.",
+            "Il remplit les zones surlignées : signature, initiales (une par une), zones de texte libre (texte sur plusieurs lignes).",
             "Une fois tout signé, le dossier passe « En attente de l'admin ».",
           ],
         },
@@ -350,7 +350,7 @@ const fr: WikiContent = {
           steps: [
             "Sur la fiche, ouvrir la signature du contrat.",
             "Zones « Tampon » : cliquer sur une zone vide puis choisir une signature enregistrée. Cliquer sur une signature remplit toutes les zones vides.",
-            "Zones « Paraphe » : cliquer sur une zone vide, vérifier les initiales proposées puis valider. Le même paraphe est apposé sur toutes les zones de paraphe vides.",
+            "Zones « Paraphe » : cliquer sur une zone vide, vérifier les initiales proposées puis valider. Chaque zone de paraphe se remplit séparément.",
             "Valider pour signer le contrat, ou le rejeter avec un motif.",
           ],
         },
@@ -533,11 +533,11 @@ const en: WikiContent = {
         {
           title: "Place an element",
           steps: [
-            "Left column: click a form field or a tool (candidate signature / initials, candidate text field, admin signature / initials, today's date, free text, company signature).",
+            "Left column: click a form field or a tool (candidate signature / initials, candidate free text box, admin signature / initials, today's date, company signature).",
             "It appears on the current page: drag it into place.",
-            "Colour code: blue = filled in by the candidate, orange = filled in by the admin, grey = filled in automatically (form answers, date, free text).",
+            "Colour code: blue = filled in by the candidate, orange = filled in by the admin, grey = filled in automatically (form answers, date).",
             "Text: the blue dot marks where the text starts; put it at the start of the dotted line.",
-            "Signature / initials boxes are centered on their position; the bottom-right handle resizes them.",
+            "Signature, initials and free text boxes are centered on their position; the bottom-right handle resizes them. The free text box takes long, multi-line text: make it large enough, the font shrinks if the text overflows.",
           ],
         },
         {
@@ -675,7 +675,7 @@ const en: WikiContent = {
           title: "Candidate side",
           steps: [
             "The candidate opens the link and goes through each document.",
-            "They fill the highlighted boxes: signature, initials, text fields.",
+            "They fill the highlighted boxes: signature, initials (one by one), free text boxes (multi-line text).",
             "Once everything is signed, the file becomes \"Waiting for admin\".",
           ],
         },
@@ -684,7 +684,7 @@ const en: WikiContent = {
           steps: [
             "On the candidate page, open the contract signing.",
             "\"Stamp\" boxes: click an empty box and pick a saved signature; clicking a signature fills every empty box.",
-            "\"Initials\" boxes: click an empty box, check the suggested initials and confirm; the same initials go on every empty initials box.",
+            "\"Initials\" boxes: click an empty box, check the suggested initials and confirm; each initials box is filled in separately.",
             "Confirm to sign the contract, or reject it with a reason.",
           ],
         },

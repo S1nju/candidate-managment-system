@@ -15,7 +15,6 @@ import {
     Eye,
     Loader2,
     CalendarDays,
-    Type,
     TextCursorInput,
     MousePointer2,
     Magnet,
@@ -95,7 +94,12 @@ export function ContractLayoutEditor({ fileUrl, mappings, formFields = [], onSav
     const [numPages, setNumPages] = useState<number>(0)
     const [pageNumber, setPageNumber] = useState<number>(1)
     const [scale, setScale] = useState<number>(1.0)
-    const [localMappings, setLocalMappings] = useState<PlaceholderMapping[]>(mappings)
+    // Legacy "custom_text" boxes (never printed anything) become candidate free-text zones
+    const [localMappings, setLocalMappings] = useState<PlaceholderMapping[]>(() => mappings.map((m, i) =>
+        m.placeholder === "custom_text"
+            ? { ...m, placeholder: `candidate_text_${Date.now().toString(36)}${i}`, source: "system", field_name: "text_input", field_type: "image", value: undefined }
+            : m
+    ))
     const [selected, setSelected] = useState<number | null>(null)
     const [previewSrc, setPreviewSrc] = useState<string | null>(null)
     const [previewOpen, setPreviewOpen] = useState(false)
@@ -132,7 +136,6 @@ export function ContractLayoutEditor({ fileUrl, mappings, formFields = [], onSav
             case "static_signature": return t("forms.contracts.editor.company_signature")
             case "date": return new Date().toLocaleDateString(language === "fr" ? "fr-FR" : "en-GB")
         }
-        if (m.placeholder === "custom_text") return m.value || t("forms.contracts.editor.custom_text")
         if (m.source === "concat") return (m.field_names || []).map(fieldLabel).join(m.separator ?? " ")
         if (m.source === "form_field") return fieldLabel(m.field_name)
         return m.field_name || m.placeholder
@@ -175,7 +178,10 @@ export function ContractLayoutEditor({ fileUrl, mappings, formFields = [], onSav
     const addInstance = (template: PlaceholderMapping) => {
         const type = getFieldType(template)
         const isInitials = template.field_name === "initials" || template.field_name === "admin_initials"
-        const defaultSize = type === "image" ? { width: isInitials ? 10 : 20, height: isInitials ? 5 : 8 } : {}
+        const isTextZone = template.field_name === "text_input"
+        const defaultSize = type === "image"
+            ? (isTextZone ? { width: 40, height: 10 } : { width: isInitials ? 10 : 20, height: isInitials ? 5 : 8 })
+            : {}
         const position = { x: type === "image" ? 50 : 40, y: 50, page: pageNumber, ...defaultSize }
 
         // Reuse an unplaced entry of the same placeholder if there is one
@@ -322,7 +328,6 @@ export function ContractLayoutEditor({ fileUrl, mappings, formFields = [], onSav
         { key: "admin_signature", label: t("forms.contracts.editor.admin_signature"), icon: <PenTool className="h-4 w-4" />, make: () => ({ placeholder: `admin_signature_${newId()}`, source: "system", field_name: "admin_signature", field_type: "image" }) },
         { key: "admin_initials", label: t("forms.contracts.editor.admin_initials"), icon: <PenTool className="h-4 w-4" />, make: () => ({ placeholder: `admin_initials_${newId()}`, source: "system", field_name: "admin_initials", field_type: "image" }) },
         { key: "date", label: t("forms.contracts.editor.system_date"), icon: <CalendarDays className="h-4 w-4" />, make: () => ({ placeholder: "date", source: "system", field_name: "date", field_type: "date" }) },
-        { key: "custom_text", label: t("forms.contracts.editor.custom_text"), icon: <Type className="h-4 w-4" />, make: () => ({ placeholder: "custom_text", source: "system", field_name: "text", field_type: "text" }) },
     ]
 
     const sectionTitle = "text-xs font-semibold uppercase tracking-wider text-muted-foreground"

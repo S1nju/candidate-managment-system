@@ -76,7 +76,7 @@ export default function WikiPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
-        <aside className="lg:sticky lg:top-4 lg:self-start space-y-3">
+        <aside className="lg:sticky lg:top-20 lg:self-start space-y-3">
           <div className="relative">
             <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
             <Input
@@ -121,7 +121,7 @@ export default function WikiPage() {
             const Icon = ICONS[section.icon]
             const index = content.sections.indexOf(section) + 1
             return (
-              <Card key={section.id} id={section.id} className="scroll-mt-4">
+              <Card key={section.id} id={section.id} className="scroll-mt-20">
                 <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
                   <div className="flex items-start gap-3">
                     <div className="rounded-md bg-muted p-2">

@@ -318,7 +318,7 @@ export const translations = {
                     freeserif: "FreeSerif (Times-like)",
                     freemono: "FreeMono",
                 },
-                candidate_text_field: "Candidate text field",
+                candidate_text_field: "Free text box (candidate)",
                 editor: {
                     title: "Contract layout editor",
                     save: "Save layout",
@@ -1527,7 +1527,7 @@ export const translations = {
                     freeserif: "FreeSerif (Times-like)",
                     freemono: "FreeMono",
                 },
-                candidate_text_field: "Champ texte du candidat",
+                candidate_text_field: "Zone de texte libre (candidat)",
                 editor: {
                     title: "Positionnement des champs",
                     save: "Enregistrer",
