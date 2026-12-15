@@ -23,7 +23,7 @@ class LibraryDocument extends Model
     ];
 
     /** Element types that can be placed on a library document. */
-    public const ELEMENT_TYPES = ['signature', 'initials', 'admin_signature', 'text'];
+    public const ELEMENT_TYPES = ['signature', 'initials', 'admin_signature', 'admin_initials', 'text'];
 
     public function uploadedBy(): BelongsTo
     {

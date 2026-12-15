@@ -12,7 +12,7 @@ class ProductController extends Controller
     public function index()
     {
         return response()->json(
-            Product::with(['defaultGrid:id,name', 'company:id,name,color'])
+            Product::with(['defaultAutoGrid:id,name', 'defaultVdiGrid:id,name', 'company:id,name,color'])
                 ->withCount('offers')
                 ->orderBy('name')
                 ->get()
@@ -27,7 +27,8 @@ class ProductController extends Controller
                 'required', 'string', 'max:255',
                 Rule::unique('products', 'name')->where('company_id', $request->input('company_id')),
             ],
-            'default_library_document_id' => 'nullable|integer|exists:library_documents,id',
+            'default_auto_library_document_id' => 'nullable|integer|exists:library_documents,id',
+            'default_vdi_library_document_id' => 'nullable|integer|exists:library_documents,id',
         ], $this->messages());
 
         return response()->json($this->present(Product::create($validated)), 201);
@@ -43,7 +44,8 @@ class ProductController extends Controller
                 'sometimes', 'required', 'string', 'max:255',
                 Rule::unique('products', 'name')->where('company_id', $companyId)->ignore($product->id),
             ],
-            'default_library_document_id' => 'nullable|integer|exists:library_documents,id',
+            'default_auto_library_document_id' => 'nullable|integer|exists:library_documents,id',
+            'default_vdi_library_document_id' => 'nullable|integer|exists:library_documents,id',
         ], $this->messages());
 
         if ((int) $companyId !== (int) $product->company_id && $product->offers()->withTrashed()->exists()) {
@@ -72,7 +74,7 @@ class ProductController extends Controller
 
     protected function present(Product $product): Product
     {
-        return $product->load(['defaultGrid:id,name', 'company:id,name,color'])->loadCount('offers');
+        return $product->load(['defaultAutoGrid:id,name', 'defaultVdiGrid:id,name', 'company:id,name,color'])->loadCount('offers');
     }
 
     protected function messages(): array

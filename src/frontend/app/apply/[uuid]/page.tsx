@@ -21,10 +21,9 @@ import {
   CardHeader,
   CardDescription,
 } from "@/components/ui/card";
-import { Loader2, CheckCircle2, FileText, X, Sun, Moon } from "lucide-react";
-import { useTheme } from "next-themes";
+import { Loader2, CheckCircle2, FileText, X } from "lucide-react";
 import { useLanguage } from "@/context/language-context";
-import { LanguageSwitcher } from "@/components/language-switcher";
+import { PublicPageControls } from "@/components/public-page-controls";
 import { useToast } from "@/hooks/use-toast";
 
 type Values = Record<string, any>;
@@ -74,7 +73,6 @@ export default function PublicFormPage() {
   const previewRequested = searchParams.get("preview") === "1";
   const { toast } = useToast();
   const { t } = useLanguage();
-  const { resolvedTheme, setTheme } = useTheme();
   const [form, setForm] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -354,20 +352,7 @@ export default function PublicFormPage() {
 
   return (
     <div className="min-h-screen bg-background py-12 px-4">
-      <div className="fixed top-4 right-4 z-10 flex items-center gap-1 rounded-lg border bg-card/80 backdrop-blur p-1 shadow-sm">
-        <div className="w-36">
-          <LanguageSwitcher />
-        </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={t("header.toggle_theme")}
-          onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-        >
-          <Sun className="h-4 w-4 hidden dark:block" />
-          <Moon className="h-4 w-4 dark:hidden" />
-        </Button>
-      </div>
+      <PublicPageControls className="fixed top-4 right-4 z-10" />
       <div className="max-w-2xl mx-auto space-y-4 pt-8">
         {isPreview && (
           <div className="rounded-lg border border-primary/40 bg-primary/10 px-4 py-2 text-sm text-foreground text-center">

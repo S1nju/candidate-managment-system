@@ -27,8 +27,15 @@ interface NamedItem {
   name: string
 }
 
-/** Matrix cell key → selected grid id (null = offer without grid). Absent key = no offer. */
-type Matrix = Record<string, number | null>
+type WorkStatus = "auto" | "vdi"
+
+/** Grids of one offer, per candidate contract type (null = no grid). */
+type CellGrids = Record<WorkStatus, number | null>
+
+/** Matrix cell key → grids of the offer. Absent key = no offer. */
+type Matrix = Record<string, CellGrids>
+
+const WORK_STATUSES: WorkStatus[] = ["auto", "vdi"]
 
 const cellKey = (companyId: number, productId: number) => `${companyId}-${productId}`
 
@@ -397,7 +404,10 @@ function OfferMatrix({
   const [matrix, setMatrix] = useState<Matrix>(() => {
     const initial: Matrix = {}
     for (const offer of agency.offers ?? []) {
-      initial[cellKey(offer.company_id, offer.product_id)] = offer.library_document_id
+      initial[cellKey(offer.company_id, offer.product_id)] = {
+        auto: offer.auto_library_document_id,
+        vdi: offer.vdi_library_document_id,
+      }
     }
     return initial
   })
@@ -407,7 +417,10 @@ function OfferMatrix({
       const next = { ...prev }
       const key = cellKey(company.id, product.id)
       if (checked) {
-        next[key] = product.default_library_document_id ?? null
+        next[key] = {
+          auto: product.default_auto_library_document_id ?? null,
+          vdi: product.default_vdi_library_document_id ?? null,
+        }
       } else {
         delete next[key]
       }
@@ -415,14 +428,20 @@ function OfferMatrix({
     })
   }
 
-  const setGrid = (company: Company, product: Product, value: string) => {
-    setMatrix((prev) => ({ ...prev, [cellKey(company.id, product.id)]: value === NONE ? null : Number(value) }))
+  const setGrid = (company: Company, product: Product, status: WorkStatus, value: string) => {
+    const key = cellKey(company.id, product.id)
+    setMatrix((prev) => ({ ...prev, [key]: { ...prev[key], [status]: value === NONE ? null : Number(value) } }))
   }
 
   const handleSave = async () => {
-    const offers: OfferCell[] = Object.entries(matrix).map(([key, gridId]) => {
+    const offers: OfferCell[] = Object.entries(matrix).map(([key, cellGrids]) => {
       const [companyId, productId] = key.split("-").map(Number)
-      return { company_id: companyId, product_id: productId, library_document_id: gridId }
+      return {
+        company_id: companyId,
+        product_id: productId,
+        auto_library_document_id: cellGrids.auto,
+        vdi_library_document_id: cellGrids.vdi,
+      }
     })
     setSaving(true)
     try {
@@ -468,7 +487,7 @@ function OfferMatrix({
                       const active = key in matrix
                       const checkboxId = `offer-${key}`
                       return (
-                        <div key={product.id} className="flex items-center gap-4 px-4 py-2">
+                        <div key={product.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2">
                           <div className="flex items-center gap-2 w-48 shrink-0">
                             <Checkbox
                               id={checkboxId}
@@ -480,22 +499,34 @@ function OfferMatrix({
                             </Label>
                           </div>
                           {active && (
-                            <Select
-                              value={matrix[key] ? String(matrix[key]) : NONE}
-                              onValueChange={(value) => setGrid(company, product, value)}
-                            >
-                              <SelectTrigger className="h-8 max-w-sm">
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value={NONE}>{t("catalog.agencies.no_grid")}</SelectItem>
-                                {grids.map((doc) => (
-                                  <SelectItem key={doc.id} value={String(doc.id)}>
-                                    {doc.name}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                            <div className="flex flex-1 flex-wrap gap-3">
+                              {WORK_STATUSES.map((status) => {
+                                const gridId = matrix[key][status]
+                                return (
+                                  <div key={status} className="flex min-w-56 flex-1 items-center gap-2">
+                                    <span className="w-10 shrink-0 rounded bg-muted px-1.5 py-0.5 text-center text-[11px] font-semibold uppercase text-muted-foreground">
+                                      {status}
+                                    </span>
+                                    <Select
+                                      value={gridId ? String(gridId) : NONE}
+                                      onValueChange={(value) => setGrid(company, product, status, value)}
+                                    >
+                                      <SelectTrigger className="h-8" aria-label={t(`catalog.agencies.grid_${status}`)}>
+                                        <SelectValue />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                        <SelectItem value={NONE}>{t("catalog.agencies.no_grid")}</SelectItem>
+                                        {grids.map((doc) => (
+                                          <SelectItem key={doc.id} value={String(doc.id)}>
+                                            {doc.name}
+                                          </SelectItem>
+                                        ))}
+                                      </SelectContent>
+                                    </Select>
+                                  </div>
+                                )
+                              })}
+                            </div>
                           )}
                         </div>
                       )

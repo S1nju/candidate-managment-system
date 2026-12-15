@@ -281,6 +281,9 @@ export function FormContractManager({ formId, fields, basePath: basePathProp, hi
                     fileUrl={`${axios.defaults.baseURL}${basePath}/${editingContract.id}/template`}
                     mappings={editingContract.placeholders}
                     formFields={fields}
+                    previewUrl={`${basePath}/${editingContract.id}/preview`}
+                    fontFamily={editingContract.font_family}
+                    fontSize={editingContract.font_size}
                     onSave={handleLayoutSave}
                     onClose={() => setEditingContract(null)}
                 />

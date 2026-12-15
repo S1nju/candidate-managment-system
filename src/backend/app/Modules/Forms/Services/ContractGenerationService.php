@@ -109,99 +109,9 @@ class ContractGenerationService
     public function generateContent(Candidate $candidate, FormContract $formContract): string
     {
         try {
-            $templatePath = $formContract->template_path; // Relative path on secure disk
-
-            if (! Storage::disk('secure')->exists($templatePath)) {
-                throw new \Exception("Template file not found at: {$templatePath}");
-            }
-
-            $fullPath = Storage::disk('secure')->path($templatePath);
-
             $data = $this->resolvePlaceholders($candidate, $formContract->placeholders, $formContract);
 
-            $pdf = new TcpdfFpdi;
-            $pdf->SetAutoPageBreak(false); // CRITICAL: Prevent auto page breaks when placing elements near bottom
-            $pdf->setPrintHeader(false);
-            $pdf->setPrintFooter(false);
-
-            $pageCount = $pdf->setSourceFile($fullPath);
-
-            $fontFamily = in_array($formContract->font_family, FormContract::FONT_FAMILIES, true)
-                ? $formContract->font_family
-                : FormContract::DEFAULT_FONT_FAMILY;
-            $fontSize = $formContract->font_size ?: FormContract::DEFAULT_FONT_SIZE;
-
-            // ... remainder of generation loop ...
-
-            // [SKIP TO resolvePlaceholders modification]
-            // I will do this in a separate chunk to be safe or use multi_replace if supported, but let's stick to single chunk per file if possible or just use ReplaceFileContent carefully.
-            // Actually, I can't jump lines in ReplaceFileContent. I will do the SetAutoPageBreak first.
-
-            for ($pageNo = 1; $pageNo <= $pageCount; $pageNo++) {
-                $templateId = $pdf->importPage($pageNo);
-                $size = $pdf->getTemplateSize($templateId);
-                $pdf->AddPage($size['orientation'], [$size['width'], $size['height']]);
-                $pdf->useTemplate($templateId, 0, 0, $size['width'], $size['height'], true);
-
-                // Apply overlays for this page
-                foreach ($formContract->placeholders as $mapping) {
-                    // Use loose comparison for page number (string vs int)
-                    if (! isset($mapping['position']) || $mapping['position']['page'] != $pageNo) {
-                        continue;
-                    }
-
-                    $placeholder = $mapping['placeholder'];
-                    $value = $data[$placeholder] ?? '';
-
-                    // For images, we want to skip setup if empty
-                    $isImageField = (isset($mapping['field_type']) && $mapping['field_type'] === 'image');
-
-                    $xPercent = $mapping['position']['x'];
-                    $yPercent = $mapping['position']['y'];
-                    $wPercent = $mapping['position']['width'] ?? 0;
-
-                    $x = ($xPercent / 100) * $size['width'];
-                    $y = ($yPercent / 100) * $size['height'];
-                    $w = ($wPercent / 100) * $size['width'];
-
-                    $renderWidth = $w > 0 ? $w : 50;
-
-                    $isImage = false;
-                    if ($isImageField || (is_string($value) && (str_starts_with($value, 'data:image') || str_ends_with(strtolower($value), '.png') || str_ends_with(strtolower($value), '.jpg') || str_ends_with(strtolower($value), '.jpeg')))) {
-                        $isImage = true;
-                    }
-
-                    if ($isImage) {
-                        if (! empty($value)) {
-                            $imageResult = $this->resolveImagePath($value);
-                            $foundPath = $imageResult['path'];
-
-                            try {
-                                if ($foundPath && file_exists($foundPath)) {
-                                    $pdf->Image($foundPath, $x, $y, $renderWidth, 0);
-                                }
-                            } catch (\Exception $e) {
-                                Log::error('GenContract: Image embed error: '.$e->getMessage());
-                            }
-
-                            if ($imageResult['is_temp'] && $foundPath && file_exists($foundPath)) {
-                                @unlink($foundPath);
-                            }
-                        }
-                    } else {
-                        if ($value || $value === '0') {
-                            // (x, y) from the layout editor = left edge / vertical middle of the text.
-                            $text = (string) $value;
-                            $lineHeight = 6;
-                            $pdf->SetFont($fontFamily, 'B', $fontSize);
-                            $pdf->SetTextColor(0, 0, 0);
-                            $pdf->setCellPaddings(0, 0, 0, 0);
-                            $pdf->SetXY($x, $y - ($lineHeight / 2));
-                            $pdf->Cell($pdf->GetStringWidth($text) + 1, $lineHeight, $text, 0, 0, 'L', false, '', 0, false, 'T', 'M');
-                        }
-                    }
-                }
-            }
+            $pdf = $this->renderTemplate($formContract, $formContract->placeholders ?? [], $data);
 
             // Append conditional annexes from the document library, based on the
             // candidate's form data, after the main template's own pages.
@@ -214,6 +124,155 @@ class ContractGenerationService
             Log::error('CRITICAL: Contract generation failed: '.$e->getMessage()."\n".$e->getTraceAsString());
             throw $e;
         }
+    }
+
+    /**
+     * Render the contract template with a layout that may not be saved yet:
+     * text placeholders show the given sample values (e.g. the field labels)
+     * and signature / image zones are drawn as labelled boxes, exactly where
+     * and how big they will be stamped on the real contract.
+     *
+     * @param  array<int, array<string, mixed>>  $placeholders
+     * @param  array<string, string>  $samples  placeholder => sample text / zone label
+     */
+    public function generatePreview(FormContract $formContract, array $placeholders, array $samples): string
+    {
+        return $this->renderTemplate($formContract, $placeholders, $samples, true)->Output('', 'S');
+    }
+
+    /**
+     * Import every page of the contract template and stamp the placed
+     * placeholders on it.
+     *
+     * Anchors match the layout editor: text is drawn from its left edge,
+     * vertically centered on (x, y); images are centered on (x, y), with the
+     * box width and the image's own aspect ratio (as the signing services do).
+     *
+     * @param  array<int, array<string, mixed>>  $placeholders
+     * @param  array<string, mixed>  $data
+     */
+    protected function renderTemplate(FormContract $formContract, array $placeholders, array $data, bool $preview = false): TcpdfFpdi
+    {
+        $templatePath = $formContract->template_path; // Relative path on secure disk
+
+        if (! Storage::disk('secure')->exists($templatePath)) {
+            throw new \Exception("Template file not found at: {$templatePath}");
+        }
+
+        $pdf = new TcpdfFpdi;
+        $pdf->SetAutoPageBreak(false); // CRITICAL: Prevent auto page breaks when placing elements near bottom
+        $pdf->setPrintHeader(false);
+        $pdf->setPrintFooter(false);
+
+        $pageCount = $pdf->setSourceFile(Storage::disk('secure')->path($templatePath));
+
+        $fontFamily = in_array($formContract->font_family, FormContract::FONT_FAMILIES, true)
+            ? $formContract->font_family
+            : FormContract::DEFAULT_FONT_FAMILY;
+        $fontSize = $formContract->font_size ?: FormContract::DEFAULT_FONT_SIZE;
+
+        for ($pageNo = 1; $pageNo <= $pageCount; $pageNo++) {
+            $templateId = $pdf->importPage($pageNo);
+            $size = $pdf->getTemplateSize($templateId);
+            $pdf->AddPage($size['orientation'], [$size['width'], $size['height']]);
+            $pdf->useTemplate($templateId, 0, 0, $size['width'], $size['height'], true);
+
+            foreach ($placeholders as $mapping) {
+                // Use loose comparison for page number (string vs int)
+                if (! isset($mapping['position']) || $mapping['position']['page'] != $pageNo) {
+                    continue;
+                }
+
+                $placeholder = $mapping['placeholder'];
+                $value = $data[$placeholder] ?? '';
+
+                $x = ($mapping['position']['x'] / 100) * $size['width'];
+                $y = ($mapping['position']['y'] / 100) * $size['height'];
+                $w = (($mapping['position']['width'] ?? 0) / 100) * $size['width'];
+                $h = (($mapping['position']['height'] ?? 0) / 100) * $size['height'];
+                $boxWidth = $w > 0 ? $w : 50;
+
+                $isImage = ($mapping['field_type'] ?? null) === 'image'
+                    || (is_string($value) && (str_starts_with($value, 'data:image') || preg_match('/\.(png|jpe?g)$/i', $value)));
+
+                if ($isImage) {
+                    if ($preview) {
+                        $this->drawPreviewImage($pdf, $mapping, (string) $value, $x, $y, $boxWidth, $h > 0 ? $h : $boxWidth / 3);
+                    } elseif (! empty($value)) {
+                        $this->drawImage($pdf, (string) $value, $x, $y, $boxWidth);
+                    }
+
+                    continue;
+                }
+
+                if ($value || $value === '0') {
+                    $text = (string) $value;
+                    $lineHeight = 6;
+                    $pdf->SetFont($fontFamily, 'B', $fontSize);
+                    $pdf->SetTextColor(0, 0, 0);
+                    $pdf->setCellPaddings(0, 0, 0, 0);
+                    $pdf->SetXY($x, $y - ($lineHeight / 2));
+                    $pdf->Cell($pdf->GetStringWidth($text) + 1, $lineHeight, $text, 0, 0, 'L', false, '', 0, false, 'T', 'M');
+                }
+            }
+        }
+
+        return $pdf;
+    }
+
+    /** Stamp an image centered on (x, y), $width wide, keeping its aspect ratio. */
+    protected function drawImage(TcpdfFpdi $pdf, string $value, float $x, float $y, float $width): void
+    {
+        $imageResult = $this->resolveImagePath($value);
+        $foundPath = $imageResult['path'];
+
+        try {
+            if ($foundPath && file_exists($foundPath)) {
+                $info = @getimagesize($foundPath);
+                $height = ($info && $info[0] > 0) ? $width * $info[1] / $info[0] : $width / 3;
+                $pdf->Image($foundPath, max(0, $x - $width / 2), max(0, $y - $height / 2), $width, 0);
+            }
+        } catch (\Exception $e) {
+            Log::error('GenContract: Image embed error: '.$e->getMessage());
+        } finally {
+            if ($imageResult['is_temp'] && $foundPath && file_exists($foundPath)) {
+                @unlink($foundPath);
+            }
+        }
+    }
+
+    /**
+     * Preview of an image zone: company signatures are drawn for real (they
+     * are static); every other zone becomes a dashed box with its label.
+     */
+    protected function drawPreviewImage(TcpdfFpdi $pdf, array $mapping, string $label, float $x, float $y, float $width, float $height): void
+    {
+        $staticValue = (string) ($mapping['value'] ?? '');
+        // Only local images: the preview layout comes unsaved from the request.
+        if (($mapping['source'] ?? null) === 'static_signature'
+            && (str_starts_with($staticValue, 'data:image') || str_contains($staticValue, '/storage/'))) {
+            $this->drawImage($pdf, $staticValue, $x, $y, $width);
+
+            return;
+        }
+
+        $left = max(0, $x - $width / 2);
+        $top = max(0, $y - $height / 2);
+
+        $pdf->SetAlpha(0.15);
+        $pdf->SetFillColor(37, 99, 235);
+        $pdf->Rect($left, $top, $width, $height, 'F');
+        $pdf->SetAlpha(1);
+        $pdf->SetLineStyle(['width' => 0.3, 'dash' => '2,1.5', 'color' => [37, 99, 235]]);
+        $pdf->Rect($left, $top, $width, $height, 'D');
+        $pdf->SetLineStyle(['width' => 0.2, 'dash' => 0, 'color' => [0, 0, 0]]);
+
+        $pdf->SetFont('helvetica', 'B', 8);
+        $pdf->SetTextColor(30, 64, 175);
+        $pdf->setCellPaddings(1, 0, 1, 0);
+        $pdf->SetXY($left, $top);
+        $pdf->Cell($width, $height, $label !== '' ? $label : $mapping['placeholder'], 0, 0, 'C', false, '', 1, false, 'T', 'M');
+        $pdf->SetTextColor(0, 0, 0);
     }
 
     /**
@@ -248,7 +307,8 @@ class ContractGenerationService
      * Determine which library documents should be merged onto this contract.
      *
      * Catalog flow: the pricing grids of the offers the candidate picked for
-     * this contract's company. Legacy flow: the contract's annex rules,
+     * this contract's company, in the variant matching the candidate's
+     * contract type (AUTO or VDI). Legacy flow: the contract's annex rules,
      * matched against the candidate's submitted form data.
      *
      * Rule shape: { field_name, operator: 'equals'|'not_equals'|'contains'|'in', value, document_ids: [] }
@@ -257,7 +317,7 @@ class ContractGenerationService
      */
     public function resolveAnnexDocuments(Candidate $candidate, FormContract $formContract)
     {
-        $candidate->loadMissing('offers.product', 'offers.grid');
+        $candidate->loadMissing('offers.product', 'offers.autoGrid', 'offers.vdiGrid');
 
         if ($candidate->offers->isNotEmpty()) {
             if (! $formContract->company_id) {
@@ -267,7 +327,7 @@ class ContractGenerationService
             return $candidate->offers
                 ->where('company_id', $formContract->company_id)
                 ->sortBy(fn ($offer) => $offer->product?->name)
-                ->map(fn ($offer) => $offer->grid)
+                ->map(fn ($offer) => $offer->gridFor($candidate->work_status))
                 ->filter()
                 ->unique('id')
                 ->values();
@@ -433,7 +493,7 @@ class ContractGenerationService
         foreach ($annexes as $annex) {
             foreach ($annex->elements ?? [] as $element) {
                 $type = $element['type'] ?? null;
-                if (in_array($type, ['signature', 'initials', 'admin_signature', 'text'], true)) {
+                if (in_array($type, ['signature', 'initials', 'admin_signature', 'admin_initials', 'text'], true)) {
                     // 'text' = free-text field the candidate fills in while signing (its text is the label)
                     $isText = $type === 'text';
                     $placeholders[] = [

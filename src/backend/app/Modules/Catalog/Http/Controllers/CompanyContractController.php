@@ -4,15 +4,17 @@ namespace App\Modules\Catalog\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Catalog\Models\Company;
+use App\Modules\Forms\Http\Requests\ContractPreviewRequest;
 use App\Modules\Forms\Models\FormContract;
 use App\Modules\Forms\Models\GeneratedContract;
+use App\Modules\Forms\Services\ContractGenerationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 /**
  * Contract templates owned by a company. Pricing grids are not configured
- * here: they come from the offers the candidate picked (see Offer::grid).
+ * here: they come from the offers the candidate picked (see Offer::gridFor).
  */
 class CompanyContractController extends Controller
 {
@@ -94,6 +96,18 @@ class CompanyContractController extends Controller
             $contract->template_path,
             $contract->name.'.'.pathinfo($contract->template_path, PATHINFO_EXTENSION)
         );
+    }
+
+    /** Render the contract with an unsaved layout and sample values. */
+    public function preview(ContractPreviewRequest $request, Company $company, string $id, ContractGenerationService $generator)
+    {
+        $contract = $this->find($company, $id);
+        $validated = $request->validated();
+
+        return response($generator->generatePreview($contract, $validated['placeholders'], array_filter($validated['samples'], 'is_string')), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="apercu.pdf"',
+        ]);
     }
 
     protected function find(Company $company, string $id): FormContract

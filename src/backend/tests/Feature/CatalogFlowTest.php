@@ -47,9 +47,9 @@ beforeEach(function () {
     }
 
     // "Free" sold by Winback and "Free" sold by GoVad are two distinct products.
-    $this->free = Product::create(['company_id' => $this->winback->id, 'name' => 'Free', 'default_library_document_id' => $this->freeGrid->id]);
-    $this->bouygues = Product::create(['company_id' => $this->winback->id, 'name' => 'Bouygues', 'default_library_document_id' => $this->bouyguesGrid->id]);
-    $this->govadFree = Product::create(['company_id' => $this->govad->id, 'name' => 'Free', 'default_library_document_id' => $this->freeGrid->id]);
+    $this->free = Product::create(['company_id' => $this->winback->id, 'name' => 'Free', 'default_auto_library_document_id' => $this->freeGrid->id]);
+    $this->bouygues = Product::create(['company_id' => $this->winback->id, 'name' => 'Bouygues', 'default_auto_library_document_id' => $this->bouyguesGrid->id]);
+    $this->govadFree = Product::create(['company_id' => $this->govad->id, 'name' => 'Free', 'default_auto_library_document_id' => $this->freeGrid->id]);
 
     $this->montpellier = Agency::create(['name' => 'Montpellier', 'form_id' => $this->form->id]);
 });
@@ -65,20 +65,20 @@ function syncMatrix(Agency $agency, array $cells)
 
 test('admin builds an agency matrix and removed cells are soft deleted', function () {
     syncMatrix($this->montpellier, [
-        ['company_id' => $this->winback->id, 'product_id' => $this->free->id, 'library_document_id' => $this->freeGrid->id],
-        ['company_id' => $this->winback->id, 'product_id' => $this->bouygues->id, 'library_document_id' => $this->bouyguesGrid->id],
-        ['company_id' => $this->govad->id, 'product_id' => $this->govadFree->id, 'library_document_id' => $this->freeGrid->id],
+        ['company_id' => $this->winback->id, 'product_id' => $this->free->id, 'vdi_library_document_id' => $this->freeGrid->id],
+        ['company_id' => $this->winback->id, 'product_id' => $this->bouygues->id, 'vdi_library_document_id' => $this->bouyguesGrid->id],
+        ['company_id' => $this->govad->id, 'product_id' => $this->govadFree->id, 'vdi_library_document_id' => $this->freeGrid->id],
     ])->assertOk()->assertJsonCount(3, 'offers');
 
     syncMatrix($this->montpellier, [
-        ['company_id' => $this->winback->id, 'product_id' => $this->free->id, 'library_document_id' => $this->freeGrid->id],
+        ['company_id' => $this->winback->id, 'product_id' => $this->free->id, 'vdi_library_document_id' => $this->freeGrid->id],
     ])->assertOk()->assertJsonCount(1, 'offers');
 
     expect(Offer::onlyTrashed()->count())->toBe(2);
 
     // Ticking a cell again restores it instead of hitting the unique index.
     syncMatrix($this->montpellier, [
-        ['company_id' => $this->govad->id, 'product_id' => $this->govadFree->id, 'library_document_id' => null],
+        ['company_id' => $this->govad->id, 'product_id' => $this->govadFree->id, 'vdi_library_document_id' => null],
     ])->assertOk()->assertJsonCount(1, 'offers');
 
     expect(Offer::withTrashed()->count())->toBe(3);
@@ -107,7 +107,7 @@ test('a product is created for one company and its name is unique within that co
 
 test('the matrix rejects a product paired with another company', function () {
     syncMatrix($this->montpellier, [
-        ['company_id' => $this->govad->id, 'product_id' => $this->free->id, 'library_document_id' => null],
+        ['company_id' => $this->govad->id, 'product_id' => $this->free->id, 'vdi_library_document_id' => null],
     ])->assertUnprocessable()->assertJsonValidationErrors('offers.0.product_id');
 
     expect(Offer::count())->toBe(0);
@@ -149,9 +149,9 @@ test('agency link shows base, status sections and offers grouped by company', fu
 });
 
 test('candidate picking offers from two companies gets one contract per company with its grids', function () {
-    $winbackFree = Offer::create(['agency_id' => $this->montpellier->id, 'company_id' => $this->winback->id, 'product_id' => $this->free->id, 'library_document_id' => $this->freeGrid->id]);
-    $winbackBouygues = Offer::create(['agency_id' => $this->montpellier->id, 'company_id' => $this->winback->id, 'product_id' => $this->bouygues->id, 'library_document_id' => $this->bouyguesGrid->id]);
-    $govadFree = Offer::create(['agency_id' => $this->montpellier->id, 'company_id' => $this->govad->id, 'product_id' => $this->govadFree->id, 'library_document_id' => $this->freeGrid->id]);
+    $winbackFree = Offer::create(['agency_id' => $this->montpellier->id, 'company_id' => $this->winback->id, 'product_id' => $this->free->id, 'vdi_library_document_id' => $this->freeGrid->id]);
+    $winbackBouygues = Offer::create(['agency_id' => $this->montpellier->id, 'company_id' => $this->winback->id, 'product_id' => $this->bouygues->id, 'vdi_library_document_id' => $this->bouyguesGrid->id]);
+    $govadFree = Offer::create(['agency_id' => $this->montpellier->id, 'company_id' => $this->govad->id, 'product_id' => $this->govadFree->id, 'vdi_library_document_id' => $this->freeGrid->id]);
 
     $this->postJson("/api/public/forms/{$this->montpellier->uuid}/submit", applicant([
         'offer_ids' => [$winbackFree->id, $winbackBouygues->id, $govadFree->id],
@@ -213,6 +213,24 @@ test('a company contract is chosen by the candidate status', function () {
 
     expect($auto->contractDefinitions()->pluck('name')->all())->toBe(['Contrat Winback AUTO'])
         ->and($vdi->contractDefinitions()->pluck('name')->all())->toBe(['Contrat Winback VDI']);
+});
+
+test('the pricing grid follows the candidate contract type', function () {
+    $offer = Offer::create([
+        'agency_id' => $this->montpellier->id, 'company_id' => $this->winback->id, 'product_id' => $this->free->id,
+        'auto_library_document_id' => $this->freeGrid->id, 'vdi_library_document_id' => $this->bouyguesGrid->id,
+    ]);
+
+    $auto = Candidate::createWithOffers(['name' => 'A', 'email' => 'a@example.com', 'contract_status' => 'pending', 'work_status' => 'auto', 'offer_ids' => [$offer->id]]);
+    $vdi = Candidate::createWithOffers(['name' => 'V', 'email' => 'v@example.com', 'contract_status' => 'pending', 'work_status' => 'vdi', 'offer_ids' => [$offer->id]]);
+    $unknown = Candidate::createWithOffers(['name' => 'U', 'email' => 'u@example.com', 'contract_status' => 'pending', 'offer_ids' => [$offer->id]]);
+
+    $service = new ContractGenerationService;
+    $contract = FormContract::firstWhere('company_id', $this->winback->id);
+
+    expect($service->resolveAnnexDocuments($auto, $contract)->pluck('name')->all())->toBe(['Grille Free'])
+        ->and($service->resolveAnnexDocuments($vdi, $contract)->pluck('name')->all())->toBe(['Grille Bouygues'])
+        ->and($service->resolveAnnexDocuments($unknown, $contract)->pluck('name')->all())->toBe(['Grille Free']);
 });
 
 test('offer answers fill only the contract of their company', function () {
@@ -288,7 +306,7 @@ test('admin opens the questions of a product for a company', function () {
 });
 
 test('removing an offer from the matrix keeps the candidate contracts', function () {
-    $offer = Offer::create(['agency_id' => $this->montpellier->id, 'company_id' => $this->winback->id, 'product_id' => $this->free->id, 'library_document_id' => $this->freeGrid->id]);
+    $offer = Offer::create(['agency_id' => $this->montpellier->id, 'company_id' => $this->winback->id, 'product_id' => $this->free->id, 'vdi_library_document_id' => $this->freeGrid->id]);
 
     $candidate = Candidate::createWithOffers([
         'name' => 'Paul', 'email' => 'paul@example.com', 'form_id' => $this->form->id,

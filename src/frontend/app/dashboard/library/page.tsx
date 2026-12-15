@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { useToast } from "@/hooks/use-toast"
-import { Plus, FileText, Trash2, Upload, Loader2, Download, PenTool } from "lucide-react"
+import { Plus, FileText, Trash2, Upload, Loader2, Download, PenTool, Pencil } from "lucide-react"
 import { useLanguage } from "@/context/language-context"
 import { LibraryDocumentElementsEditor, type LibraryElement } from "@/components/forms/library-document-elements-editor"
 
@@ -121,6 +121,40 @@ export default function LibraryPage() {
     }
   }
 
+  const [renamingDoc, setRenamingDoc] = useState<LibraryDocument | null>(null)
+  const [renameName, setRenameName] = useState("")
+  const [renameDescription, setRenameDescription] = useState("")
+  const [renaming, setRenaming] = useState(false)
+
+  const openRename = (doc: LibraryDocument) => {
+    setRenamingDoc(doc)
+    setRenameName(doc.name)
+    setRenameDescription(doc.description ?? "")
+  }
+
+  const handleRename = async () => {
+    if (!renamingDoc) return
+    if (!renameName.trim()) {
+      toast({ title: t("library.toasts.missing_name"), variant: "destructive" })
+      return
+    }
+    setRenaming(true)
+    try {
+      await formsApi.updateLibraryDocument(renamingDoc.id, { name: renameName.trim(), description: renameDescription.trim() })
+      toast({ title: t("library.toasts.updated") })
+      setRenamingDoc(null)
+      mutate()
+    } catch (error: any) {
+      toast({
+        title: t("library.toasts.error"),
+        description: error?.response?.data?.message || t("library.toasts.update_failed"),
+        variant: "destructive",
+      })
+    } finally {
+      setRenaming(false)
+    }
+  }
+
   const handleDelete = async (id: number) => {
     if (!confirm(t("library.confirm_delete"))) return
     try {
@@ -171,14 +205,27 @@ export default function LibraryPage() {
             <CardHeader>
               <div className="flex items-start justify-between">
                 <FileText className="h-8 w-8 text-muted-foreground" />
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => handleDelete(doc.id)}
-                  className="h-8 w-8 p-0 text-destructive"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
+                <div className="flex items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => openRename(doc)}
+                    className="h-8 w-8 p-0"
+                    aria-label={t("library.edit")}
+                    title={t("library.edit")}
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => handleDelete(doc.id)}
+                    className="h-8 w-8 p-0 text-destructive"
+                    aria-label={t("common.delete")}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
               </div>
               <CardTitle className="mt-2">{doc.name}</CardTitle>
               {doc.description && <CardDescription>{doc.description}</CardDescription>}
@@ -255,6 +302,39 @@ export default function LibraryPage() {
           onSave={handleSaveElements}
         />
       )}
+
+      <Dialog open={renamingDoc !== null} onOpenChange={(o) => !o && setRenamingDoc(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("library.edit")}</DialogTitle>
+          </DialogHeader>
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              handleRename()
+            }}
+          >
+            <div className="space-y-2">
+              <Label htmlFor="rename-name">{t("library.name")}</Label>
+              <Input id="rename-name" value={renameName} maxLength={255} autoFocus onChange={(e) => setRenameName(e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="rename-description">{t("library.description")}</Label>
+              <Textarea id="rename-description" value={renameDescription} onChange={(e) => setRenameDescription(e.target.value)} />
+            </div>
+            <p className="text-xs text-muted-foreground">{t("library.edit_hint")}</p>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setRenamingDoc(null)}>
+                {t("common.cancel")}
+              </Button>
+              <Button type="submit" disabled={renaming}>
+                {renaming ? <Loader2 className="h-4 w-4 animate-spin" /> : t("common.save")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent>

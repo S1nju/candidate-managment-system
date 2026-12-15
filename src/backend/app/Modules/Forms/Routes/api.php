@@ -13,6 +13,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('forms/{form}/duplicate', [FormController::class, 'duplicate']);
     Route::post('forms/{form}/completion-attachment', [FormController::class, 'uploadCompletionAttachment']);
     Route::get('forms/{formId}/contracts/{id}/template', [FormContractController::class, 'downloadTemplate']);
+    Route::post('forms/{formId}/contracts/{id}/preview', [FormContractController::class, 'preview']);
     Route::get('generated-contracts/{id}/download', [FormContractController::class, 'downloadGenerated']);
     Route::apiResource('forms.contracts', FormContractController::class);
 

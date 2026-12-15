@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Product extends Model
 {
-    protected $fillable = ['company_id', 'name', 'default_library_document_id'];
+    protected $fillable = ['company_id', 'name', 'default_auto_library_document_id', 'default_vdi_library_document_id'];
 
     /** The company selling this product: "Free" of GOVAD is not "Free" of JUSTCOST. */
     public function company(): BelongsTo
@@ -17,10 +17,16 @@ class Product extends Model
         return $this->belongsTo(Company::class);
     }
 
-    /** Grid pre-selected when this product is enabled in an agency. */
-    public function defaultGrid(): BelongsTo
+    /** AUTO grid pre-selected when this product is enabled in an agency. */
+    public function defaultAutoGrid(): BelongsTo
     {
-        return $this->belongsTo(LibraryDocument::class, 'default_library_document_id');
+        return $this->belongsTo(LibraryDocument::class, 'default_auto_library_document_id');
+    }
+
+    /** VDI grid pre-selected when this product is enabled in an agency. */
+    public function defaultVdiGrid(): BelongsTo
+    {
+        return $this->belongsTo(LibraryDocument::class, 'default_vdi_library_document_id');
     }
 
     public function offers(): HasMany
