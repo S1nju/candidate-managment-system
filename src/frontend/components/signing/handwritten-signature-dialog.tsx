@@ -1,22 +1,47 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { Dancing_Script } from "next/font/google"
+import { Dancing_Script, Caveat, Qwitcher_Grypen, Reenie_Beanie, Shadows_Into_Light } from "next/font/google"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { useLanguage } from "@/context/language-context"
 
-const handwriting = Dancing_Script({ subsets: ["latin"], weight: "700" })
+const dancingScript = Dancing_Script({ subsets: ["latin"], weight: "700" })
+const caveat = Caveat({ subsets: ["latin"], weight: "700" })
+const qwitcherGrypen = Qwitcher_Grypen({ subsets: ["latin"], weight: "700" })
+const reenieBeanie = Reenie_Beanie({ subsets: ["latin"], weight: "400" })
+const shadowsIntoLight = Shadows_Into_Light({ subsets: ["latin"], weight: "400" })
+
+/** Handwriting fonts offered for signatures and initials. `scale` evens out their visual size. */
+export const HANDWRITING_FONTS = [
+    { id: "dancing-script", label: "Dancing Script", font: dancingScript, weight: 700, scale: 1 },
+    { id: "caveat", label: "Caveat", font: caveat, weight: 700, scale: 1.05 },
+    { id: "qwitcher-grypen", label: "Qwitcher Grypen", font: qwitcherGrypen, weight: 700, scale: 1.45 },
+    { id: "reenie-beanie", label: "Reenie Beanie", font: reenieBeanie, weight: 400, scale: 1.15 },
+    { id: "shadows-into-light", label: "Shadows Into Light", font: shadowsIntoLight, weight: 400, scale: 0.95 },
+] as const
+
+export type HandwritingFontId = typeof HANDWRITING_FONTS[number]["id"]
+
+/** Text + font chosen in the dialog, remembered by the page to pre-fill the next box. */
+export interface HandwritingChoice {
+    text: string
+    fontId: HandwritingFontId
+}
+
+const fontById = (id?: string) => HANDWRITING_FONTS.find(f => f.id === id) ?? HANDWRITING_FONTS[0]
 
 interface HandwrittenSignatureDialogProps {
     open: boolean
     mode: "signature" | "initials"
     defaultText?: string
+    /** Previous choice (text + font): pre-fills the dialog instead of defaultText. */
+    initialChoice?: HandwritingChoice | null
     onOpenChange: (open: boolean) => void
-    /** Receives a JPEG data URL of the text rendered in a handwriting font on white. */
-    onConfirm: (dataUrl: string) => void
+    /** Receives a JPEG data URL of the text rendered in the chosen handwriting font on white. */
+    onConfirm: (dataUrl: string, choice: HandwritingChoice) => void
 }
 
 function initialsOf(name: string) {
@@ -29,12 +54,14 @@ function initialsOf(name: string) {
         .toUpperCase()
 }
 
-async function renderHandwriting(text: string, mode: "signature" | "initials"): Promise<string> {
+async function renderHandwriting(text: string, mode: "signature" | "initials", fontId: HandwritingFontId): Promise<string> {
     const width = mode === "signature" ? 800 : 400
     const height = 240
-    const family = handwriting.style.fontFamily
+    const choice = fontById(fontId)
+    const family = choice.font.style.fontFamily
+    const weight = choice.weight
     try {
-        await document.fonts.load(`700 100px ${family}`, text)
+        await document.fonts.load(`${weight} 100px ${family}`, text)
     } catch {
         // fall back to the cursive stack below
     }
@@ -50,9 +77,9 @@ async function renderHandwriting(text: string, mode: "signature" | "initials"): 
     ctx.textBaseline = "middle"
 
     // Shrink the text until it fits the canvas width
-    let size = 140
+    let size = Math.round(140 * choice.scale)
     do {
-        ctx.font = `700 ${size}px ${family}, cursive`
+        ctx.font = `${weight} ${size}px ${family}, cursive`
         size -= 6
     } while (ctx.measureText(text).width > width - 60 && size > 24)
     ctx.fillText(text, width / 2, height / 2)
@@ -60,17 +87,24 @@ async function renderHandwriting(text: string, mode: "signature" | "initials"): 
     return canvas.toDataURL("image/jpeg", 0.92)
 }
 
-export function HandwrittenSignatureDialog({ open, mode, defaultText = "", onOpenChange, onConfirm }: HandwrittenSignatureDialogProps) {
+export function HandwrittenSignatureDialog({ open, mode, defaultText = "", initialChoice, onOpenChange, onConfirm }: HandwrittenSignatureDialogProps) {
     const { t } = useLanguage()
     const [text, setText] = useState("")
+    const [fontId, setFontId] = useState<HandwritingFontId>(HANDWRITING_FONTS[0].id)
     const [busy, setBusy] = useState(false)
     const inputRef = useRef<HTMLInputElement>(null)
 
     useEffect(() => {
         if (open) {
-            setText(mode === "initials" ? initialsOf(defaultText) : defaultText)
+            if (initialChoice?.text) {
+                setText(initialChoice.text)
+                setFontId(fontById(initialChoice.fontId).id)
+            } else {
+                setText(mode === "initials" ? initialsOf(defaultText) : defaultText)
+            }
             setTimeout(() => inputRef.current?.focus(), 50)
         }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open, mode, defaultText])
 
     const confirm = async () => {
@@ -78,7 +112,7 @@ export function HandwrittenSignatureDialog({ open, mode, defaultText = "", onOpe
         if (!value) return
         setBusy(true)
         try {
-            onConfirm(await renderHandwriting(value, mode))
+            onConfirm(await renderHandwriting(value, mode, fontId), { text: value, fontId })
         } finally {
             setBusy(false)
         }
@@ -105,9 +139,30 @@ export function HandwrittenSignatureDialog({ open, mode, defaultText = "", onOpe
                         />
                     </div>
                     <div className="space-y-2">
+                        <Label>{t("public_sign.dialog.font_label")}</Label>
+                        <div role="radiogroup" className="grid grid-cols-2 gap-2">
+                            {HANDWRITING_FONTS.map(f => (
+                                <button
+                                    key={f.id}
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={fontId === f.id}
+                                    aria-label={f.label}
+                                    title={f.label}
+                                    onClick={() => setFontId(f.id)}
+                                    className={`h-14 rounded-lg border bg-white px-2 text-black truncate transition-colors ${fontId === f.id ? "border-primary ring-2 ring-primary/30" : "hover:border-primary/50"}`}
+                                >
+                                    <span className={f.font.className} style={{ fontSize: Math.round(26 * f.scale) }}>
+                                        {text.trim() || f.label}
+                                    </span>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                    <div className="space-y-2">
                         <Label className="text-muted-foreground">{t("public_sign.dialog.preview")}</Label>
                         <div className="h-28 rounded-lg border bg-white flex items-center justify-center overflow-hidden px-4">
-                            <span className={`${handwriting.className} text-black whitespace-nowrap`} style={{ fontSize: mode === "initials" ? 56 : 48 }}>
+                            <span className={`${fontById(fontId).font.className} text-black whitespace-nowrap`} style={{ fontSize: Math.round((mode === "initials" ? 56 : 48) * fontById(fontId).scale) }}>
                                 {text}
                             </span>
                         </div>

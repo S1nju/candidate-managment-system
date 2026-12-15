@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react"
 import { useParams } from "next/navigation"
 import dynamic from "next/dynamic"
-import { HandwrittenSignatureDialog } from "@/components/signing/handwritten-signature-dialog"
+import { HandwrittenSignatureDialog, type HandwritingChoice } from "@/components/signing/handwritten-signature-dialog"
 import { PublicPageControls } from "@/components/public-page-controls"
 import { useLanguage } from "@/context/language-context"
 import { Button } from "@/components/ui/button"
@@ -51,7 +51,11 @@ export default function PublicSignContractPage() {
     const [signatures, setSignatures] = useState<SignatureSlot[]>([])
 
     const [showSignaturePad, setShowSignaturePad] = useState(false)
+    // Last text + font chosen per mode: pre-fills the next signature / initials box
+    const [lastChoice, setLastChoice] = useState<Partial<Record<"signature" | "initials", HandwritingChoice>>>({})
     const [signingSignatureIdx, setSigningSignatureIdx] = useState<number | null>(null)
+    const handwritingMode: "signature" | "initials" =
+        signingSignatureIdx !== null && signatures[signingSignatureIdx]?.field_name === "initials" ? "initials" : "signature"
     const [isSaving, setIsSaving] = useState(false)
     const [isFullySigned, setIsFullySigned] = useState(false)
     const [isCurrentSigned, setIsCurrentSigned] = useState(false)
@@ -474,15 +478,17 @@ export default function PublicSignContractPage() {
 
             <HandwrittenSignatureDialog
                 open={showSignaturePad}
-                mode={signingSignatureIdx !== null && signatures[signingSignatureIdx]?.field_name === "initials" ? "initials" : "signature"}
+                mode={handwritingMode}
                 defaultText={candidateName}
+                initialChoice={lastChoice[handwritingMode]}
                 onOpenChange={(open) => {
                     if (!open) {
                         setShowSignaturePad(false)
                         setSigningSignatureIdx(null)
                     }
                 }}
-                onConfirm={(dataUrl) => {
+                onConfirm={(dataUrl, choice) => {
+                    setLastChoice(prev => ({ ...prev, [handwritingMode]: choice }))
                     if (signingSignatureIdx !== null) {
                         const fieldName = signatures[signingSignatureIdx]?.field_name
                         // A signature is reused on every other empty signature box;
