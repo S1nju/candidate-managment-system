@@ -67,7 +67,8 @@ class AgencyController extends Controller
             'offers' => 'present|array',
             'offers.*.company_id' => 'required|integer|exists:companies,id',
             'offers.*.product_id' => 'required|integer|exists:products,id',
-            'offers.*.library_document_id' => 'nullable|integer|exists:library_documents,id',
+            'offers.*.auto_library_document_id' => 'nullable|integer|exists:library_documents,id',
+            'offers.*.vdi_library_document_id' => 'nullable|integer|exists:library_documents,id',
         ]);
 
         // A product is sold by one company: reject cells pairing it with another.
@@ -97,7 +98,8 @@ class AgencyController extends Controller
                     'product_id' => $cell['product_id'],
                 ]);
 
-                $offer->library_document_id = $cell['library_document_id'] ?? null;
+                $offer->auto_library_document_id = $cell['auto_library_document_id'] ?? null;
+                $offer->vdi_library_document_id = $cell['vdi_library_document_id'] ?? null;
                 $offer->deleted_at = null;
                 $offer->save();
             }
@@ -130,7 +132,8 @@ class AgencyController extends Controller
             'role:id,name',
             'offers.company:id,name,color',
             'offers.product:id,name',
-            'offers.grid:id,name',
+            'offers.autoGrid:id,name',
+            'offers.vdiGrid:id,name',
         ])->loadCount('candidates');
     }
 }

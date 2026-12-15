@@ -1,20 +1,37 @@
 "use client"
 
-import React, { useState, useEffect, useCallback } from "react"
+import React, { useState, useEffect, useCallback, useMemo } from "react"
 import { useParams } from "next/navigation"
 import dynamic from "next/dynamic"
 import { HandwrittenSignatureDialog } from "@/components/signing/handwritten-signature-dialog"
+import { PublicPageControls } from "@/components/public-page-controls"
 import { useLanguage } from "@/context/language-context"
 import { Button } from "@/components/ui/button"
-import { CheckCircle, AlertCircle, ChevronRight, PenLine, CheckSquare, Download } from "lucide-react"
+import { Card } from "@/components/ui/card"
+import { Check, CheckCircle2, ChevronRight, FileText, Loader2, PenLine, MousePointerClick } from "lucide-react"
 import axios from "@/lib/axios"
 import { useToast } from "@/hooks/use-toast"
+import { cn } from "@/lib/utils"
 
-// Dynamically import PDFViewer
 const PDFViewer = dynamic(
     () => import("@/components/signing/pdf-viewer").then((mod) => mod.PDFViewer),
     { ssr: false }
 )
+
+type Placement = { x: number, y: number, page: number, width?: number, height?: number }
+
+type SignatureSlot = {
+    type: "drawn" | "typed" | "text",
+    value: string,
+    placeholder_name?: string,
+    field_name?: string,
+    label?: string | null,
+    placement: Placement
+}
+
+// Overlays sit on the PDF page, which is always white: use fixed dark text for contrast
+const OVERLAY_EMPTY = "border-2 border-dashed border-primary bg-primary/30 hover:bg-primary/45 text-neutral-900"
+const OVERLAY_FILLED = "border-2 border-primary/70 bg-white/40 text-neutral-900"
 
 export default function PublicSignContractPage() {
     const params = useParams()
@@ -28,31 +45,17 @@ export default function PublicSignContractPage() {
     const [activeContractId, setActiveContractId] = useState<number | null>(null)
     const [pdfUrl, setPdfUrl] = useState<string | null>(null)
 
-    // Page tracking
     const [currentPage, setCurrentPage] = useState(1)
     const [numPages, setNumPages] = useState(0)
-
-    // Per-page approval state: set of approved page numbers
     const [approvedPages, setApprovedPages] = useState<Set<number>>(new Set())
+    const [signatures, setSignatures] = useState<SignatureSlot[]>([])
 
-    // Signature placeholders from layout
-    const [signatures, setSignatures] = useState<Array<{
-        type: "drawn" | "typed" | "text",
-        value: string,
-        placeholder_name?: string,
-        field_name?: string,
-        label?: string | null,
-        placement: { x: number, y: number, page: number, width?: number, height?: number }
-    }>>([])
-
-    // Signature modal for the final sign step
     const [showSignaturePad, setShowSignaturePad] = useState(false)
     const [signingSignatureIdx, setSigningSignatureIdx] = useState<number | null>(null)
     const [isSaving, setIsSaving] = useState(false)
     const [isFullySigned, setIsFullySigned] = useState(false)
     const [isCurrentSigned, setIsCurrentSigned] = useState(false)
 
-    // Fetch Contract Data
     useEffect(() => {
         if (!token) return
 
@@ -81,9 +84,10 @@ export default function PublicSignContractPage() {
             }
         }
         fetchData()
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [token, toast])
 
-    // Update PDF and Placeholders when Active Contract Changes
+    // Reload PDF and candidate-facing boxes when the active contract changes
     useEffect(() => {
         if (!activeContractId || contracts.length === 0) return
 
@@ -91,81 +95,83 @@ export default function PublicSignContractPage() {
         if (!current) return
 
         setIsCurrentSigned(current.candidate_signed)
-
-        const url = `${axios.defaults.baseURL}/api/public/candidate/${token}/preview?contract_id=${activeContractId}`
-        setPdfUrl(url)
-
-        // Reset per-page state when switching contracts
+        setPdfUrl(`${axios.defaults.baseURL}/api/public/candidate/${token}/preview?contract_id=${activeContractId}`)
         setApprovedPages(new Set())
         setCurrentPage(1)
         setNumPages(0)
 
-        // Setup signature placeholders from layout — only candidate signature/initials boxes
-        if (!current.candidate_signed) {
-            const sigPlaceholders = (current.placeholders || []).filter((p: any) => {
-                if (!p.position) return false
-                if (p.source === 'static_signature') return false
-                // Only show candidate-facing signature boxes
-                if (p.field_name === 'signature' || p.field_name === 'initials' || p.field_name === 'text_input') return true
-                return false
-            })
-
-            setSignatures(sigPlaceholders.map((p: any) => ({
-                type: p.field_name === 'text_input' ? "text" : "drawn",
-                value: "",
-                placeholder_name: p.placeholder,
-                field_name: p.field_name,
-                label: p.label,
-                placement: { x: p.position.x, y: p.position.y, page: p.position.page, width: p.position.width, height: p.position.height }
-            })))
-        } else {
+        if (current.candidate_signed) {
             setSignatures([])
+            return
         }
+
+        const candidateBoxes = (current.placeholders || []).filter((p: any) =>
+            p.position
+            && p.source !== "static_signature"
+            && ["signature", "initials", "text_input"].includes(p.field_name)
+        )
+
+        setSignatures(candidateBoxes.map((p: any) => ({
+            type: p.field_name === "text_input" ? "text" : "drawn",
+            value: "",
+            placeholder_name: p.placeholder,
+            field_name: p.field_name,
+            label: p.label,
+            placement: { x: p.position.x, y: p.position.y, page: p.position.page, width: p.position.width, height: p.position.height }
+        })))
     }, [activeContractId, contracts, token])
 
-    // Handle "Read & Approve" click — marks the current page as read, no stamping
+    const unfilled = useMemo(() => signatures.filter(s => !s.value.trim()), [signatures])
+    const pagesWithEmptyBoxes = useMemo(() => new Set(unfilled.map(s => s.placement.page)), [unfilled])
+    const allPagesApproved = numPages > 0 && approvedPages.size >= numPages
+    const isDone = isFullySigned || isCurrentSigned
+    const progress = numPages > 0 ? (approvedPages.size / numPages) * 100 : 0
+
+    const goToNextEmptyBox = useCallback(() => {
+        if (unfilled.length === 0) return
+        const next = unfilled.find(s => s.placement.page >= currentPage) ?? unfilled[0]
+        setCurrentPage(next.placement.page)
+    }, [unfilled, currentPage])
+
     const handleReadAndApprove = useCallback(() => {
-        if (approvedPages.has(currentPage)) return
+        const approved = new Set([...approvedPages, currentPage])
+        setApprovedPages(approved)
 
-        setApprovedPages(prev => new Set([...prev, currentPage]))
-
-        // Auto-advance to next page if not last
-        if (currentPage < numPages) {
-            // The PDFViewer controls its own page internally; we just track currentPage via onPageChange.
-            // We need to trigger a page change. We'll use a ref-based approach via a custom event.
-            window.dispatchEvent(new CustomEvent("pdf-next-page"))
+        // Move on to the next page still to read
+        for (let p = currentPage + 1; p <= numPages; p++) {
+            if (!approved.has(p)) {
+                setCurrentPage(p)
+                return
+            }
+        }
+        for (let p = 1; p < currentPage; p++) {
+            if (!approved.has(p)) {
+                setCurrentPage(p)
+                return
+            }
         }
     }, [approvedPages, currentPage, numPages])
 
-    const allPagesApproved = numPages > 0 && approvedPages.size >= numPages
-    const isLastPage = currentPage === numPages && numPages > 0
-
-    // Final submit — sends all initials stamps + signature placeholders
     const handleSubmit = async () => {
-        // Check all layout signature placeholders are filled
-        const unfilled = signatures.filter(s => !s.value.trim())
         if (unfilled.length > 0) {
-            toast({ title: t("public_sign.toasts.incomplete"), description: t("public_sign.toasts.incomplete_desc"), variant: "destructive" })
+            toast({ title: t("public_sign.toasts.incomplete"), description: t("public_sign.fields_first"), variant: "destructive" })
+            goToNextEmptyBox()
             return
         }
 
         setIsSaving(true)
         try {
-            const allSigs = signatures.map(s => ({
-                type: s.type === "typed" || s.type === "text" ? "text" : "image",
-                value: s.type === "text" ? s.value.trim() : s.value,
-                placement: s.placement,
-            }))
-
             await axios.post(`/api/public/candidate/${token}/sign`, {
-                signatures: allSigs,
+                signatures: signatures.map(s => ({
+                    type: s.type === "typed" || s.type === "text" ? "text" : "image",
+                    value: s.type === "text" ? s.value.trim() : s.value,
+                    placement: s.placement,
+                })),
                 form_contract_id: activeContractId,
                 ip_address: "candidate",
                 user_agent: navigator.userAgent
             }, {
-                headers: {
-                    "Accept": "application/json"
-                }
+                headers: { "Accept": "application/json" }
             })
 
             toast({ title: t("public_sign.toasts.success"), description: t("public_sign.toasts.signed") })
@@ -179,238 +185,292 @@ export default function PublicSignContractPage() {
 
     if (loading) {
         return (
-            <div className="min-h-screen flex items-center justify-center bg-gray-50">
+            <div className="min-h-screen flex items-center justify-center bg-background">
                 <div className="text-center space-y-3">
-                    <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
-                    <p className="text-muted-foreground text-sm">{t("public_sign.loading")}</p>
+                    <Loader2 className="h-10 w-10 animate-spin text-primary mx-auto" />
+                    <p className="text-muted-foreground">{t("public_sign.loading")}</p>
                 </div>
             </div>
         )
     }
 
-    const activeContract = contracts.find(c => c.id === activeContractId)
-
-    const allOverlays = signatures
+    const steps = [
+        { label: t("public_sign.step1"), done: allPagesApproved || isDone },
+        { label: t("public_sign.step2"), done: allPagesApproved || isDone },
+        { label: t("public_sign.step3"), done: (numPages > 0 && unfilled.length === 0) || isDone },
+        { label: t("public_sign.step4"), done: isDone },
+    ]
+    const currentStep = steps.findIndex(s => !s.done)
 
     return (
-        <div className="min-h-screen bg-gray-50 flex flex-col font-sans">
+        <div className="min-h-screen bg-background flex flex-col">
             {/* Header */}
-            <header className="bg-white border-b px-6 py-4 flex items-center justify-between sticky top-0 z-20 shadow-sm">
-                <div className="flex items-center gap-3">
-                    <div className="bg-primary/10 p-2 rounded-lg">
-                        <PenLine className="h-5 w-5 text-primary" />
+            <header className="sticky top-0 z-20 border-b bg-card/80 backdrop-blur">
+                <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                        <div className="bg-primary/15 p-2 rounded-lg shrink-0">
+                            <PenLine className="h-5 w-5 text-foreground" />
+                        </div>
+                        <div className="min-w-0">
+                            <h1 className="text-lg font-semibold leading-tight">{t("public_sign.title")}</h1>
+                            {candidateName && (
+                                <p className="text-sm text-muted-foreground truncate">
+                                    {t("public_sign.hello").replace("{name}", candidateName)}
+                                </p>
+                            )}
+                        </div>
                     </div>
-                    <div>
-                        <h1 className="text-lg font-bold text-gray-900">{t("public_sign.title")}</h1>
-                        <p className="text-sm text-muted-foreground">{candidateName}</p>
-                    </div>
+                    <PublicPageControls className="shrink-0" />
                 </div>
-
-                {/* Progress indicator */}
-                {!isCurrentSigned && !isFullySigned && numPages > 0 && (
-                    <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                        <span className="font-medium text-gray-700">{approvedPages.size} / {numPages}</span>
-                        <span>{t("public_sign.pages_approved")}</span>
+                {!isDone && numPages > 0 && (
+                    <div className="w-full bg-muted h-1.5" aria-hidden>
+                        <div className="bg-primary h-full transition-all duration-500 ease-in-out" style={{ width: `${progress}%` }} />
                     </div>
                 )}
             </header>
 
-            <main className="flex-1 container mx-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 max-h-[calc(100vh-73px)]">
+            <main className="flex-1 w-full max-w-7xl mx-auto p-4 grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-4 lg:h-[calc(100vh-70px)]">
                 {/* Sidebar */}
-                <div className="lg:col-span-3 space-y-3 overflow-y-auto">
-                    {/* Contract list */}
-                    {contracts.length > 1 && (
-                        <div className="bg-white rounded-xl shadow-sm border p-4">
-                            <h3 className="font-semibold text-xs text-muted-foreground mb-3 uppercase tracking-wider">{t("public_sign.documents")}</h3>
-                            <div className="space-y-2">
-                                {contracts.map(c => (
-                                    <div
-                                        key={c.id}
-                                        onClick={() => !isSaving && setActiveContractId(c.id)}
-                                        className={`p-3 rounded-lg border cursor-pointer transition-all flex items-center justify-between ${activeContractId === c.id ? 'bg-primary/5 border-primary ring-1 ring-primary' : 'hover:bg-gray-50'}`}
-                                    >
-                                        <span className="text-sm font-medium">{c.name}</span>
-                                        {c.candidate_signed
-                                            ? <CheckSquare className="h-4 w-4 text-emerald-500" />
-                                            : <div className="h-2 w-2 rounded-full bg-yellow-500" />
-                                        }
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Instructions */}
-                    {!isCurrentSigned && !isFullySigned && (
-                        <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 text-sm text-blue-800">
-                            <p className="font-semibold mb-2 flex items-center gap-2">
-                                <AlertCircle className="h-4 w-4" />
-                                {t("public_sign.how_to")}
-                            </p>
-                            <ol className="space-y-1 list-decimal list-inside text-xs leading-relaxed">
-                                <li>{t("public_sign.step1")}</li>
-                                <li>{t("public_sign.step2")}</li>
-                                <li>{t("public_sign.step3")}</li>
-                                <li>{t("public_sign.step4")}</li>
-                            </ol>
-                        </div>
-                    )}
-
-                    {/* Page approval progress */}
-                    {!isCurrentSigned && !isFullySigned && numPages > 0 && (
-                        <div className="bg-white rounded-xl border p-4 space-y-2">
-                            <h3 className="font-semibold text-xs text-muted-foreground uppercase tracking-wider">{t("public_sign.pages")}</h3>
-                            <div className="grid grid-cols-5 gap-1">
-                                {Array.from({ length: numPages }, (_, i) => i + 1).map(page => (
-                                    <div
-                                        key={page}
-                                        className={`h-8 rounded flex items-center justify-center text-xs font-bold transition-all ${approvedPages.has(page)
-                                            ? 'bg-emerald-100 text-emerald-700 border border-emerald-300'
-                                            : page === currentPage
-                                                ? 'bg-primary/10 text-primary border border-primary'
-                                                : 'bg-gray-100 text-gray-400 border border-gray-200'
-                                            }`}
-                                    >
-                                        {approvedPages.has(page) ? '✓' : page}
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Fully signed message */}
-                    {(isFullySigned || isCurrentSigned) && (
-                        <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-4 text-sm text-emerald-800">
-                            <p className="font-semibold mb-1 flex items-center gap-2">
-                                <CheckCircle className="h-4 w-4" />
+                <aside className="space-y-4 lg:overflow-y-auto order-2 lg:order-1">
+                    {isDone && (
+                        <Card className="p-5 border-primary/50 bg-primary/10 gap-2">
+                            <p className="font-semibold flex items-center gap-2">
+                                <CheckCircle2 className="h-5 w-5" />
                                 {isFullySigned ? t("public_sign.all_signed") : t("public_sign.doc_signed")}
                             </p>
-                            <p className="text-xs">
+                            <p className="text-sm text-muted-foreground">
                                 {isFullySigned ? t("public_sign.all_signed_desc") : t("public_sign.doc_signed_desc")}
                             </p>
-                        </div>
-                    )}
-                </div>
-
-                {/* PDF Viewer Area */}
-                <div className="lg:col-span-9 bg-white rounded-xl border shadow-sm overflow-hidden flex flex-col">
-                    {pdfUrl ? (
-                        <PDFViewer
-                            fileUrl={pdfUrl}
-                            onPageChange={setCurrentPage}
-                            onNumPagesChange={setNumPages}
-                        >
-                            {/* Render signature/initials placeholders */}
-                            {allOverlays.map((overlay, idx) => (
-                                overlay.placement?.page === currentPage && overlay.type === "text" ? (
-                                    <div
-                                        key={idx}
-                                        className="absolute z-10 border-2 border-primary border-dashed bg-primary/10 flex items-center"
-                                        style={{
-                                            left: `${overlay.placement.x}%`,
-                                            top: `${overlay.placement.y}%`,
-                                            transform: 'translate(-50%, -50%)',
-                                            width: `${overlay.placement.width ?? 30}%`,
-                                            height: `${overlay.placement.height ?? 4}%`,
-                                            minHeight: '28px',
-                                        }}
-                                    >
-                                        <input
-                                            type="text"
-                                            value={overlay.value}
-                                            maxLength={200}
-                                            placeholder={overlay.label || t("public_sign.type_here")}
-                                            onChange={e => {
-                                                const value = e.target.value
-                                                setSignatures(prev => prev.map((s, i) => i === idx ? { ...s, value } : s))
-                                            }}
-                                            className="w-full h-full bg-transparent px-2 text-sm font-semibold text-black placeholder:text-primary/70 placeholder:font-medium outline-none"
-                                        />
-                                    </div>
-                                ) : overlay.placement?.page === currentPage && (
-                                    <div
-                                        key={idx}
-                                        className="absolute border-2 border-primary border-dashed bg-primary/10 hover:bg-primary/20 cursor-pointer flex items-center justify-center transition-all p-1"
-                                        style={{
-                                            left: `${overlay.placement.x}%`,
-                                            top: `${overlay.placement.y}%`,
-                                            transform: 'translate(-50%, -50%)',
-                                            width: '180px',
-                                            height: '80px',
-                                            zIndex: 10
-                                        }}
-                                        onClick={() => {
-                                            setSigningSignatureIdx(idx)
-                                            setShowSignaturePad(true)
-                                        }}
-                                        title={overlay.field_name === 'initials' ? t("public_sign.initial_here") : t("public_sign.sign_here")}
-                                    >
-                                        {overlay.value ? (
-                                            <img src={overlay.value} alt={t("public_sign.signature")} className="max-h-full max-w-full object-contain" />
-                                        ) : (
-                                            <div className="text-center">
-                                                <div className="text-primary font-bold text-xs uppercase">
-                                                    {overlay.field_name === 'initials' ? t("public_sign.initial_here") : t("public_sign.sign_here")}
-                                                </div>
-                                                <PenLine className="h-4 w-4 text-primary mx-auto mt-1 opacity-50" />
-                                            </div>
-                                        )}
-                                    </div>
-                                )
-                            ))}
-                        </PDFViewer>
-                    ) : (
-                        <div className="flex-1 flex items-center justify-center text-muted-foreground">
-                            {t("public_sign.select_doc")}
-                        </div>
+                        </Card>
                     )}
 
-                    {/* Bottom action bar */}
-                    {!isCurrentSigned && !isFullySigned && numPages > 0 && (
-                        <div className="border-t bg-gray-50 px-6 py-4 flex items-center justify-between">
-                            <p className="text-sm text-muted-foreground">
-                                {t("common.page_of").replace("{page}", String(currentPage)).replace("{total}", String(numPages))}
-                            </p>
-
-                            <div className="flex gap-3">
-                                {isLastPage && allPagesApproved ? (
-                                    // Last page + all approved → Show Sign button
-                                    <Button
-                                        onClick={handleSubmit}
+                    {contracts.length > 1 && (
+                        <Card className="p-4 gap-3">
+                            <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("public_sign.documents")}</h2>
+                            <div className="space-y-2">
+                                {contracts.map(c => (
+                                    <button
+                                        key={c.id}
+                                        type="button"
                                         disabled={isSaving}
-                                        className="bg-emerald-600 hover:bg-emerald-700 gap-2 px-6"
-                                    >
-                                        <PenLine className="h-4 w-4" />
-                                        {isSaving ? t("public_sign.signing") : t("public_sign.sign_contract")}
-                                    </Button>
-                                ) : (
-                                    // Not last page or not all approved → Read & Approve
-                                    <Button
-                                        onClick={handleReadAndApprove}
-                                        disabled={approvedPages.has(currentPage)}
-                                        variant={approvedPages.has(currentPage) ? "outline" : "default"}
-                                        className={`gap-2 px-6 ${!approvedPages.has(currentPage) ? '!bg-yellow-400 !text-black hover:!bg-yellow-500' : ''}`}
-                                    >
-                                        {approvedPages.has(currentPage) ? (
-                                            <>
-                                                <CheckCircle className="h-4 w-4 text-emerald-500" />
-                                                {t("public_sign.approved")}
-                                            </>
-                                        ) : (
-                                            <>
-                                                <ChevronRight className="h-4 w-4" />
-                                                {t("public_sign.read_approve")}
-                                            </>
+                                        onClick={() => setActiveContractId(c.id)}
+                                        className={cn(
+                                            "w-full p-3 rounded-lg border text-left transition-colors flex items-center justify-between gap-2",
+                                            activeContractId === c.id ? "border-primary bg-primary/10 ring-1 ring-primary" : "hover:bg-muted"
                                         )}
-                                    </Button>
+                                    >
+                                        <span className="flex items-center gap-2 text-sm font-medium min-w-0">
+                                            <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                                            <span className="truncate">{c.name}</span>
+                                        </span>
+                                        {c.candidate_signed
+                                            ? <CheckCircle2 className="h-4 w-4 shrink-0" />
+                                            : <span className="h-2 w-2 rounded-full bg-primary shrink-0" />}
+                                    </button>
+                                ))}
+                            </div>
+                        </Card>
+                    )}
+
+                    {!isDone && (
+                        <Card className="p-4 gap-3">
+                            <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("public_sign.how_to")}</h2>
+                            <ol className="space-y-3">
+                                {steps.map((step, i) => (
+                                    <li key={i} className="flex items-start gap-3 text-sm">
+                                        <span className={cn(
+                                            "h-6 w-6 shrink-0 rounded-full flex items-center justify-center text-xs font-bold",
+                                            step.done
+                                                ? "bg-primary text-primary-foreground"
+                                                : i === currentStep
+                                                    ? "ring-2 ring-primary text-foreground"
+                                                    : "bg-muted text-muted-foreground"
+                                        )}>
+                                            {step.done ? <Check className="h-3.5 w-3.5" /> : i + 1}
+                                        </span>
+                                        <span className={cn("pt-0.5 leading-snug", i === currentStep ? "font-medium" : "text-muted-foreground")}>
+                                            {step.label}
+                                        </span>
+                                    </li>
+                                ))}
+                            </ol>
+                        </Card>
+                    )}
+
+                    {!isDone && numPages > 0 && (
+                        <Card className="p-4 gap-3">
+                            <div className="flex items-baseline justify-between gap-2">
+                                <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("public_sign.pages")}</h2>
+                                <span className="text-xs text-muted-foreground tabular-nums">
+                                    {t("public_sign.progress").replace("{approved}", String(approvedPages.size)).replace("{total}", String(numPages))}
+                                </span>
+                            </div>
+                            <div className="grid grid-cols-5 gap-1.5">
+                                {Array.from({ length: numPages }, (_, i) => i + 1).map(page => (
+                                    <button
+                                        key={page}
+                                        type="button"
+                                        onClick={() => setCurrentPage(page)}
+                                        aria-current={page === currentPage ? "page" : undefined}
+                                        className={cn(
+                                            "relative h-9 rounded-md flex items-center justify-center text-sm font-semibold transition-colors",
+                                            approvedPages.has(page)
+                                                ? "bg-primary text-primary-foreground"
+                                                : "bg-muted text-muted-foreground hover:bg-muted/70",
+                                            page === currentPage && "ring-2 ring-offset-2 ring-offset-card ring-primary"
+                                        )}
+                                    >
+                                        {approvedPages.has(page) ? <Check className="h-4 w-4" /> : page}
+                                        {pagesWithEmptyBoxes.has(page) && (
+                                            <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-destructive ring-2 ring-card" />
+                                        )}
+                                    </button>
+                                ))}
+                            </div>
+                        </Card>
+                    )}
+
+                    <p className="text-center text-xs text-muted-foreground">{t("apply.secured_by")}</p>
+                </aside>
+
+                {/* Document */}
+                <Card className="order-1 lg:order-2 p-0 gap-0 overflow-hidden flex flex-col min-h-[75vh] lg:min-h-0">
+                    {!isDone && (
+                        <p className="px-4 py-2.5 text-sm text-muted-foreground border-b">{t("public_sign.intro")}</p>
+                    )}
+
+                    <div className="flex-1 min-h-0">
+                        {pdfUrl ? (
+                            <PDFViewer
+                                fileUrl={pdfUrl}
+                                page={currentPage}
+                                onPageChange={setCurrentPage}
+                                onNumPagesChange={setNumPages}
+                            >
+                                {signatures.map((slot, idx) => {
+                                    if (slot.placement?.page !== currentPage) return null
+
+                                    const baseStyle: React.CSSProperties = {
+                                        left: `${slot.placement.x}%`,
+                                        top: `${slot.placement.y}%`,
+                                        transform: "translate(-50%, -50%)",
+                                    }
+
+                                    if (slot.type === "text") {
+                                        return (
+                                            <div
+                                                key={idx}
+                                                className={cn("absolute z-10 rounded-sm flex items-center", slot.value ? OVERLAY_FILLED : OVERLAY_EMPTY)}
+                                                style={{
+                                                    ...baseStyle,
+                                                    width: `${slot.placement.width ?? 30}%`,
+                                                    height: `${slot.placement.height ?? 4}%`,
+                                                    minHeight: "32px",
+                                                }}
+                                            >
+                                                <input
+                                                    type="text"
+                                                    value={slot.value}
+                                                    maxLength={200}
+                                                    placeholder={slot.label || t("public_sign.type_here")}
+                                                    aria-label={slot.label || t("public_sign.type_here")}
+                                                    onChange={e => {
+                                                        const value = e.target.value
+                                                        setSignatures(prev => prev.map((s, i) => i === idx ? { ...s, value } : s))
+                                                    }}
+                                                    className="w-full h-full bg-transparent px-2 text-sm font-medium text-neutral-900 placeholder:text-neutral-700 outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                />
+                                            </div>
+                                        )
+                                    }
+
+                                    const isInitials = slot.field_name === "initials"
+                                    const label = isInitials ? t("public_sign.initial_here") : t("public_sign.sign_here")
+
+                                    return (
+                                        <button
+                                            key={idx}
+                                            type="button"
+                                            className={cn("absolute z-10 rounded-md flex items-center justify-center p-1 transition-colors", slot.value ? OVERLAY_FILLED : OVERLAY_EMPTY)}
+                                            style={{
+                                                ...baseStyle,
+                                                width: `${slot.placement.width ?? (isInitials ? 10 : 25)}%`,
+                                                height: `${slot.placement.height ?? (isInitials ? 5 : 9)}%`,
+                                                minWidth: isInitials ? "64px" : "120px",
+                                                minHeight: "44px",
+                                            }}
+                                            onClick={() => {
+                                                setSigningSignatureIdx(idx)
+                                                setShowSignaturePad(true)
+                                            }}
+                                            aria-label={label}
+                                            title={label}
+                                        >
+                                            {slot.value ? (
+                                                <img src={slot.value} alt={t("public_sign.signature")} className="max-h-full max-w-full object-contain" />
+                                            ) : (
+                                                <span className="flex flex-col items-center gap-0.5 text-xs font-bold uppercase leading-tight">
+                                                    <PenLine className="h-4 w-4" />
+                                                    {label}
+                                                </span>
+                                            )}
+                                        </button>
+                                    )
+                                })}
+                            </PDFViewer>
+                        ) : (
+                            <div className="h-full flex items-center justify-center text-muted-foreground p-8">
+                                {t("public_sign.select_doc")}
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Action bar */}
+                    {!isDone && numPages > 0 && (
+                        <div className="border-t bg-card px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="text-sm">
+                                {signatures.length > 0 && (
+                                    unfilled.length > 0 ? (
+                                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                            <span className="font-medium">
+                                                {t("public_sign.fields_left").replace("{count}", String(unfilled.length))}
+                                            </span>
+                                            <Button variant="link" className="h-auto p-0 gap-1 text-foreground underline" onClick={goToNextEmptyBox}>
+                                                <MousePointerClick className="h-4 w-4" />
+                                                {t("public_sign.next_field")}
+                                            </Button>
+                                        </div>
+                                    ) : (
+                                        <span className="flex items-center gap-2 text-muted-foreground">
+                                            <CheckCircle2 className="h-4 w-4" />
+                                            {t("public_sign.fields_done")}
+                                        </span>
+                                    )
                                 )}
                             </div>
+
+                            {allPagesApproved ? (
+                                <Button onClick={handleSubmit} disabled={isSaving} className="h-12 text-base px-6 gap-2">
+                                    {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <PenLine className="h-4 w-4" />}
+                                    {isSaving ? t("public_sign.signing") : t("public_sign.sign_contract")}
+                                </Button>
+                            ) : approvedPages.has(currentPage) ? (
+                                <Button variant="outline" onClick={handleReadAndApprove} className="h-12 text-base px-6 gap-2">
+                                    <Check className="h-4 w-4" />
+                                    {t("public_sign.approved")}
+                                    <ChevronRight className="h-4 w-4" />
+                                </Button>
+                            ) : (
+                                <Button onClick={handleReadAndApprove} className="h-12 text-base px-6 gap-2">
+                                    <Check className="h-4 w-4" />
+                                    {t("public_sign.read_approve")}
+                                </Button>
+                            )}
                         </div>
                     )}
-                </div>
+                </Card>
             </main>
 
-            {/* Handwritten signature / initials popin */}
             <HandwrittenSignatureDialog
                 open={showSignaturePad}
                 mode={signingSignatureIdx !== null && signatures[signingSignatureIdx]?.field_name === "initials" ? "initials" : "signature"}
@@ -424,7 +484,7 @@ export default function PublicSignContractPage() {
                 onConfirm={(dataUrl) => {
                     if (signingSignatureIdx !== null) {
                         const fieldName = signatures[signingSignatureIdx]?.field_name
-                        // Remembered: reuse on every other empty zone of the same kind (signature / initials)
+                        // Reuse on every other empty box of the same kind (signature / initials)
                         setSignatures(prev => prev.map((s, i) =>
                             i === signingSignatureIdx || (s.field_name === fieldName && !s.value)
                                 ? { ...s, type: "drawn", value: dataUrl }

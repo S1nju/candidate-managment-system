@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/dialog"
 import { useLanguage } from "@/context/language-context"
 import { getCandidateDisplayName } from "@/lib/candidate-name"
+import { HandwrittenSignatureDialog } from "@/components/signing/handwritten-signature-dialog"
 
 // Dynamically import PDFViewer to avoid SSR issues
 const PDFViewer = dynamic(
@@ -64,6 +65,8 @@ export default function SignCandidateContractPage({ params }: { params: Promise<
   const [isSaving, setIsSaving] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
   const [showSavedSignatures, setShowSavedSignatures] = useState(false)
+  // Empty admin initials box the handwriting dialog was opened for
+  const [initialsTargetIdx, setInitialsTargetIdx] = useState<number | null>(null)
   const [showRejectDialog, setShowRejectDialog] = useState(false)
   const [rejectReason, setRejectReason] = useState("")
   const [isRejecting, setIsRejecting] = useState(false)
@@ -258,8 +261,8 @@ export default function SignCandidateContractPage({ params }: { params: Promise<
       if (!p.position) return false;
       if (p.source === 'static_signature') return false;
 
-      // Only show admin_signature placeholders on the admin signing page
-      if (p.field_name === 'admin_signature') return true;
+      // Only show admin signature / initials placeholders on the admin signing page
+      if (p.field_name === 'admin_signature' || p.field_name === 'admin_initials') return true;
 
       return false;
     })
@@ -355,10 +358,10 @@ export default function SignCandidateContractPage({ params }: { params: Promise<
       if (targetIdx !== null && prev[targetIdx]) {
         return prev.map((s, i) => i === targetIdx ? { ...s, value: sigValue, type: "drawn" } : s);
       }
-      // Otherwise fill the empty boxes
-      const hasPlaceholders = prev.some(s => s.value === "");
-      if (hasPlaceholders) {
-        return prev.map(s => s.value === "" ? { ...s, value: sigValue, type: "drawn" } : s);
+      // Otherwise fill the empty signature boxes (initials boxes get the handwritten initials)
+      const isEmptyStampBox = (s: { value: string, field_name?: string }) => s.value === "" && s.field_name !== 'admin_initials'
+      if (prev.some(isEmptyStampBox)) {
+        return prev.map(s => isEmptyStampBox(s) ? { ...s, value: sigValue, type: "drawn" } : s);
       }
       // Otherwise fallback to adding a new one (normal behavior)
       return [
@@ -560,7 +563,7 @@ export default function SignCandidateContractPage({ params }: { params: Promise<
                 sig.placement?.page === currentPage && (
                   <div
                     key={`s-${idx}`}
-                    className={`absolute border-4 border-emerald-500 border-dashed p-2 group z-50 ${draggingSignatureIdx === idx ? "cursor-grabbing ring-4 ring-emerald-500/80 bg-emerald-100/60" : "cursor-pointer hover:bg-emerald-50"}`}
+                    className={`absolute border-4 border-orange-500 border-dashed p-2 group z-50 ${draggingSignatureIdx === idx ? "cursor-grabbing ring-4 ring-orange-500/80 bg-orange-100/60" : "cursor-pointer hover:bg-orange-50"}`}
                     style={{
                       left: `${sig.placement?.x}%`,
                       top: `${sig.placement?.y}%`,
@@ -573,28 +576,34 @@ export default function SignCandidateContractPage({ params }: { params: Promise<
                       // Empty box: pick a stamp for THIS specific box. Filled box: allow moving it.
                       setDraggingSignatureIdx(idx);
                       if (!sig.value) {
-                        setStampTargetIdx(idx);
-                        setShowSavedSignatures(true);
+                        if (sig.field_name === 'admin_initials') {
+                          setInitialsTargetIdx(idx);
+                        } else {
+                          setStampTargetIdx(idx);
+                          setShowSavedSignatures(true);
+                        }
                       }
                     }}
                   >
                     {sig.type === 'text' || sig.type === 'date' ? (
-                      <div className="text-emerald-900 font-bold whitespace-nowrap text-lg" style={sig.style}>{sig.value}</div>
+                      <div className="text-orange-900 font-bold whitespace-nowrap text-lg" style={sig.style}>{sig.value}</div>
                     ) : sig.value ? (
                       <>
                         <img src={sig.value} alt={t("candidates.sign.stamp")} className="pointer-events-none select-none w-full h-auto block" />
                         <div
-                          className="absolute -bottom-2 -right-2 h-4 w-4 rounded-full bg-emerald-500 border-2 border-white cursor-nwse-resize"
+                          className="absolute -bottom-2 -right-2 h-4 w-4 rounded-full bg-orange-500 border-2 border-white cursor-nwse-resize"
                           title={t("candidates.sign.resize")}
                           onMouseDown={e => startResize(e, idx)}
                         />
                       </>
                     ) : (
                       <div className="flex flex-col items-center justify-center">
-                        <div className="text-emerald-600 font-bold whitespace-nowrap text-xs uppercase tracking-wider mb-1">
-                          {sig.field_name === 'initials' ? t("candidates.sign.initials") : t("candidates.sign.stamp")}
+                        <div className="text-orange-600 font-bold whitespace-nowrap text-xs uppercase tracking-wider mb-1">
+                          {sig.field_name === 'admin_initials' ? t("candidates.sign.initials") : t("candidates.sign.stamp")}
                         </div>
-                        <div className="text-[10px] text-emerald-500/70">{t("candidates.sign.click_to_stamp")}</div>
+                        <div className="text-[10px] text-orange-500/70">
+                          {sig.field_name === 'admin_initials' ? t("candidates.sign.click_to_initial") : t("candidates.sign.click_to_stamp")}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -684,6 +693,21 @@ export default function SignCandidateContractPage({ params }: { params: Promise<
           </div>
         </DialogContent>
       </Dialog>
+
+      <HandwrittenSignatureDialog
+        open={initialsTargetIdx !== null}
+        mode="initials"
+        defaultText={user?.name ?? ""}
+        onOpenChange={(o) => { if (!o) setInitialsTargetIdx(null) }}
+        onConfirm={(dataUrl) => {
+          // Same initials on every empty admin initials box
+          setSignatures(prev => prev.map((s, i) =>
+            i === initialsTargetIdx || (s.field_name === 'admin_initials' && s.value === "")
+              ? { ...s, value: dataUrl, type: "drawn" }
+              : s))
+          setInitialsTargetIdx(null)
+        }}
+      />
 
       <Dialog open={showRejectDialog} onOpenChange={setShowRejectDialog}>
         <DialogContent>

@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { LayoutDashboardIcon, UserIcon, HomeIcon, FileTextIcon, ClipboardListIcon, ShieldIcon, FileCheckIcon, MailIcon, LibraryIcon, UsersIcon, MapPinIcon, BuildingIcon, PackageIcon, ListChecksIcon } from "lucide-react"
+import { LayoutDashboardIcon, UserIcon, HomeIcon, FileTextIcon, ClipboardListIcon, ShieldIcon, FileCheckIcon, MailIcon, LibraryIcon, UsersIcon, MapPinIcon, BuildingIcon, PackageIcon, ListChecksIcon, BookOpenIcon } from "lucide-react"
 import {
   Sidebar,
   SidebarContent,
@@ -152,6 +152,14 @@ export function DashboardSidebar() {
                   <Link href="/dashboard/audit">
                     <ClipboardListIcon className="size-4" />
                     <span>{t("sidebar.audit_logs")}</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild isActive={pathname.startsWith("/dashboard/wiki")}>
+                  <Link href="/dashboard/wiki">
+                    <BookOpenIcon className="size-4" />
+                    <span>{t("sidebar.wiki")}</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>

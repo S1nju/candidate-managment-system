@@ -13,8 +13,11 @@ export interface Product {
   company_id: number | null
   company?: { id: number; name: string; color: string | null } | null
   name: string
-  default_library_document_id: number | null
-  default_grid?: { id: number; name: string } | null
+  /** Grids pre-selected when the product is enabled in an agency, per contract type. */
+  default_auto_library_document_id: number | null
+  default_vdi_library_document_id: number | null
+  default_auto_grid?: { id: number; name: string } | null
+  default_vdi_grid?: { id: number; name: string } | null
   offers_count?: number
 }
 
@@ -23,10 +26,13 @@ export interface Offer {
   agency_id: number
   company_id: number
   product_id: number
-  library_document_id: number | null
+  /** Grid appended to the contract of an AUTO candidate / of a VDI candidate. */
+  auto_library_document_id: number | null
+  vdi_library_document_id: number | null
   company?: { id: number; name: string; color: string | null }
   product?: { id: number; name: string }
-  grid?: { id: number; name: string } | null
+  auto_grid?: { id: number; name: string } | null
+  vdi_grid?: { id: number; name: string } | null
 }
 
 export interface Agency {
@@ -47,7 +53,13 @@ export interface Agency {
 export interface OfferCell {
   company_id: number
   product_id: number
-  library_document_id: number | null
+  auto_library_document_id: number | null
+  vdi_library_document_id: number | null
+}
+
+export type ProductGrids = {
+  default_auto_library_document_id?: number | null
+  default_vdi_library_document_id?: number | null
 }
 
 export type SectionField = { name: string; label: string }
@@ -103,14 +115,14 @@ export const catalogApi = {
     return response.data
   },
 
-  async createProduct(data: { company_id: number; name: string; default_library_document_id?: number | null }): Promise<Product> {
+  async createProduct(data: { company_id: number; name: string } & ProductGrids): Promise<Product> {
     const response = await apiClient.post("/api/products", data)
     return response.data
   },
 
   async updateProduct(
     id: number,
-    data: { company_id?: number; name?: string; default_library_document_id?: number | null },
+    data: { company_id?: number; name?: string } & ProductGrids,
   ): Promise<Product> {
     const response = await apiClient.put(`/api/products/${id}`, data)
     return response.data

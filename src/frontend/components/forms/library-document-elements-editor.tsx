@@ -1,6 +1,8 @@
 "use client"
 
 import React, { useMemo, useRef, useState } from "react"
+import { SNAP_PX, snapAxis, snapOffsets } from "@/lib/layout-snap"
+import { fieldRole, ROLE_STYLES } from "@/lib/field-roles"
 import { Document, Page, pdfjs } from "react-pdf"
 import { ChevronLeft, ChevronRight, Loader2, PenTool, Type, Trash2, Signature } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -13,7 +15,7 @@ import "react-pdf/dist/Page/TextLayer.css"
 
 pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`
 
-export type LibraryElementType = "signature" | "initials" | "admin_signature" | "text"
+export type LibraryElementType = "signature" | "initials" | "admin_signature" | "admin_initials" | "text"
 
 export interface LibraryElement {
   id: string
@@ -40,14 +42,18 @@ const BOX_DEFAULTS: Record<LibraryElementType, { width?: number; height?: number
   signature: { width: 20, height: 8 },
   initials: { width: 10, height: 6 },
   admin_signature: { width: 20, height: 8 },
+  admin_initials: { width: 10, height: 6 },
   text: { width: 30, height: 4 },
 }
 
+// Same colour code as the contract editor: candidate = blue, admin = orange
+const roleOf = (type: LibraryElementType) => ROLE_STYLES[fieldRole(type === "text" ? "text_input" : type, "system")]
 const BOX_STYLES: Record<LibraryElementType, string> = {
-  text: "border-amber-500 bg-amber-500/15 text-amber-700",
-  signature: "border-blue-500 bg-blue-500/15 text-blue-700",
-  initials: "border-emerald-500 bg-emerald-500/15 text-emerald-700",
-  admin_signature: "border-purple-500 bg-purple-500/15 text-purple-700",
+  text: roleOf("text").box,
+  signature: roleOf("signature").box,
+  initials: roleOf("initials").box,
+  admin_signature: roleOf("admin_signature").box,
+  admin_initials: roleOf("admin_initials").box,
 }
 
 export function LibraryDocumentElementsEditor({
@@ -65,6 +71,7 @@ export function LibraryDocumentElementsEditor({
   const [pageNumber, setPageNumber] = useState(1)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const pageRef = useRef<HTMLDivElement>(null)
+  const [guides, setGuides] = useState<{ x: number | null; y: number | null }>({ x: null, y: null })
 
   const fileConfig = useMemo(() => ({ url: fileUrl, withCredentials: true }), [fileUrl])
   const selected = elements.find((e) => e.id === selectedId) ?? null
@@ -98,12 +105,34 @@ export function LibraryDocumentElementsEditor({
     const startX = ev.clientX
     const startY = ev.clientY
     const origin = { x: el.x, y: el.y }
+    // Magnetic alignment on the other boxes of the page and the page middle (Alt = free move)
+    const own = snapOffsets(el, true)
+    const targetsX = [50]
+    const targetsY = [50]
+    elements.forEach((o) => {
+      if (o.id === el.id || o.page !== el.page) return
+      const { xs, ys } = snapOffsets(o, true)
+      xs.forEach((d) => targetsX.push(o.x + d))
+      ys.forEach((d) => targetsY.push(o.y + d))
+    })
+    const thresholdX = (SNAP_PX / rect.width) * 100
+    const thresholdY = (SNAP_PX / rect.height) * 100
     const move = (e: MouseEvent) => {
-      const nx = origin.x + ((e.clientX - startX) / rect.width) * 100
-      const ny = origin.y + ((e.clientY - startY) / rect.height) * 100
+      let nx = origin.x + ((e.clientX - startX) / rect.width) * 100
+      let ny = origin.y + ((e.clientY - startY) / rect.height) * 100
+      let gx: number | null = null
+      let gy: number | null = null
+      if (!e.altKey) {
+        const sx = snapAxis(nx, own.xs, targetsX, thresholdX)
+        const sy = snapAxis(ny, own.ys, targetsY, thresholdY)
+        if (sx) { nx = sx.anchor; gx = sx.guide }
+        if (sy) { ny = sy.anchor; gy = sy.guide }
+      }
+      setGuides({ x: gx, y: gy })
       patch(el.id, { x: Math.min(100, Math.max(0, nx)), y: Math.min(100, Math.max(0, ny)) })
     }
     const up = () => {
+      setGuides({ x: null, y: null })
       window.removeEventListener("mousemove", move)
       window.removeEventListener("mouseup", up)
     }
@@ -128,21 +157,33 @@ export function LibraryDocumentElementsEditor({
           <div className="w-64 shrink-0 space-y-4 overflow-auto">
             <div className="space-y-2">
               <Label>{t("library.elements.add")}</Label>
+              <p className="flex items-center gap-1.5 pt-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                <span className={`h-2.5 w-2.5 rounded-sm ${ROLE_STYLES.candidate.solid}`} />
+                {t("forms.contracts.editor.legend.candidate")}
+              </p>
               <Button variant="outline" className="w-full justify-start" onClick={() => add("signature")}>
-                <Signature className="h-4 w-4 mr-2 text-blue-600" />
+                <Signature className={`h-4 w-4 mr-2 ${ROLE_STYLES.candidate.icon}`} />
                 {labelFor("signature")}
               </Button>
               <Button variant="outline" className="w-full justify-start" onClick={() => add("initials")}>
-                <PenTool className="h-4 w-4 mr-2 text-emerald-600" />
+                <PenTool className={`h-4 w-4 mr-2 ${ROLE_STYLES.candidate.icon}`} />
                 {labelFor("initials")}
               </Button>
+              <Button variant="outline" className="w-full justify-start" onClick={() => add("text")}>
+                <Type className={`h-4 w-4 mr-2 ${ROLE_STYLES.candidate.icon}`} />
+                {labelFor("text")}
+              </Button>
+              <p className="flex items-center gap-1.5 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                <span className={`h-2.5 w-2.5 rounded-sm ${ROLE_STYLES.admin.solid}`} />
+                {t("forms.contracts.editor.legend.admin")}
+              </p>
               <Button variant="outline" className="w-full justify-start" onClick={() => add("admin_signature")}>
-                <Signature className="h-4 w-4 mr-2 text-purple-600" />
+                <Signature className={`h-4 w-4 mr-2 ${ROLE_STYLES.admin.icon}`} />
                 {labelFor("admin_signature")}
               </Button>
-              <Button variant="outline" className="w-full justify-start" onClick={() => add("text")}>
-                <Type className="h-4 w-4 mr-2" />
-                {labelFor("text")}
+              <Button variant="outline" className="w-full justify-start" onClick={() => add("admin_initials")}>
+                <PenTool className={`h-4 w-4 mr-2 ${ROLE_STYLES.admin.icon}`} />
+                {labelFor("admin_initials")}
               </Button>
             </div>
 
@@ -212,6 +253,12 @@ export function LibraryDocumentElementsEditor({
                 >
                   <Page pageNumber={pageNumber} width={640} renderAnnotationLayer={false} renderTextLayer={false} />
                 </Document>
+                {guides.x !== null && (
+                  <div aria-hidden className="absolute top-0 bottom-0 z-20 w-px bg-fuchsia-500 pointer-events-none" style={{ left: `${guides.x}%` }} />
+                )}
+                {guides.y !== null && (
+                  <div aria-hidden className="absolute left-0 right-0 z-20 h-px bg-fuchsia-500 pointer-events-none" style={{ top: `${guides.y}%` }} />
+                )}
                 <div className="absolute inset-0 pointer-events-none">
                   {pageElements.map((el) => (
                     <div

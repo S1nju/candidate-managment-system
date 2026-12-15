@@ -112,7 +112,7 @@ class CandidateController extends Controller
     {
         $this->ensureUserHasAccess($request->user(), $candidate);
 
-        return response()->json($candidate->load(['signature', 'form.contracts', 'form.fields', 'assignedTo', 'generatedContracts', 'agency:id,name', 'offers.company:id,name,color', 'offers.product:id,name', 'offers.grid:id,name']));
+        return response()->json($candidate->load(['signature', 'form.contracts', 'form.fields', 'assignedTo', 'generatedContracts', 'agency:id,name', 'offers.company:id,name,color', 'offers.product:id,name', 'offers.autoGrid:id,name', 'offers.vdiGrid:id,name']));
     }
 
     public function createEmailContractInvite(Request $request): JsonResponse

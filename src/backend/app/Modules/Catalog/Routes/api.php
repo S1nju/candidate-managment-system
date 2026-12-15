@@ -20,6 +20,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('agencies/{agency}/offers', [AgencyController::class, 'syncOffers']);
 
         Route::get('companies/{company}/contracts/{id}/template', [CompanyContractController::class, 'downloadTemplate']);
+        Route::post('companies/{company}/contracts/{id}/preview', [CompanyContractController::class, 'preview']);
         Route::get('companies/{company}/contracts', [CompanyContractController::class, 'index']);
         Route::post('companies/{company}/contracts', [CompanyContractController::class, 'store']);
         Route::get('companies/{company}/contracts/{id}', [CompanyContractController::class, 'show']);

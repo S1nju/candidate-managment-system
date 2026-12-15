@@ -17,7 +17,7 @@ class Offer extends Model
 {
     use SoftDeletes;
 
-    protected $fillable = ['agency_id', 'company_id', 'product_id', 'library_document_id'];
+    protected $fillable = ['agency_id', 'company_id', 'product_id', 'auto_library_document_id', 'vdi_library_document_id'];
 
     public function agency(): BelongsTo
     {
@@ -34,9 +34,29 @@ class Offer extends Model
         return $this->belongsTo(Product::class);
     }
 
-    public function grid(): BelongsTo
+    /** Pricing grid appended to the contract of an AUTO candidate. */
+    public function autoGrid(): BelongsTo
     {
-        return $this->belongsTo(LibraryDocument::class, 'library_document_id');
+        return $this->belongsTo(LibraryDocument::class, 'auto_library_document_id');
+    }
+
+    /** Pricing grid appended to the contract of a VDI candidate. */
+    public function vdiGrid(): BelongsTo
+    {
+        return $this->belongsTo(LibraryDocument::class, 'vdi_library_document_id');
+    }
+
+    /**
+     * The grid matching a candidate's contract type. Without a known type,
+     * fall back to whichever grid is configured (AUTO first).
+     */
+    public function gridFor(?string $workStatus): ?LibraryDocument
+    {
+        return match ($workStatus) {
+            'auto' => $this->autoGrid,
+            'vdi' => $this->vdiGrid,
+            default => $this->autoGrid ?? $this->vdiGrid,
+        };
     }
 
     public function candidates(): BelongsToMany

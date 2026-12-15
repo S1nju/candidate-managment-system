@@ -3,8 +3,10 @@
 namespace App\Modules\Forms\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Forms\Http\Requests\ContractPreviewRequest;
 use App\Modules\Forms\Models\Form;
 use App\Modules\Forms\Models\FormContract;
+use App\Modules\Forms\Services\ContractGenerationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
@@ -67,6 +69,18 @@ class FormContractController extends Controller
         }
 
         return Storage::disk('secure')->download($contract->template_path, $contract->name.'.'.pathinfo($contract->template_path, PATHINFO_EXTENSION));
+    }
+
+    /** Render the contract with an unsaved layout and sample values. */
+    public function preview(ContractPreviewRequest $request, string $formId, string $id, ContractGenerationService $generator)
+    {
+        $contract = FormContract::where('form_id', $formId)->findOrFail($id);
+        $validated = $request->validated();
+
+        return response($generator->generatePreview($contract, $validated['placeholders'], array_filter($validated['samples'], 'is_string')), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="apercu.pdf"',
+        ]);
     }
 
     /**

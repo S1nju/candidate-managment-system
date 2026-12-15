@@ -36,14 +36,16 @@ export default function ProductsPage() {
   const [open, setOpen] = useState(false)
   const [companyId, setCompanyId] = useState<string>("")
   const [name, setName] = useState("")
-  const [gridId, setGridId] = useState<string>(NONE)
+  const [autoGridId, setAutoGridId] = useState<string>(NONE)
+  const [vdiGridId, setVdiGridId] = useState<string>(NONE)
   const [saving, setSaving] = useState(false)
 
   const openDialog = (product: Product | null) => {
     setEditing(product)
     setCompanyId(product?.company_id ? String(product.company_id) : "")
     setName(product?.name ?? "")
-    setGridId(product?.default_library_document_id ? String(product.default_library_document_id) : NONE)
+    setAutoGridId(product?.default_auto_library_document_id ? String(product.default_auto_library_document_id) : NONE)
+    setVdiGridId(product?.default_vdi_library_document_id ? String(product.default_vdi_library_document_id) : NONE)
     setOpen(true)
   }
 
@@ -60,7 +62,8 @@ export default function ProductsPage() {
     const payload = {
       company_id: Number(companyId),
       name: name.trim(),
-      default_library_document_id: gridId === NONE ? null : Number(gridId),
+      default_auto_library_document_id: autoGridId === NONE ? null : Number(autoGridId),
+      default_vdi_library_document_id: vdiGridId === NONE ? null : Number(vdiGridId),
     }
     try {
       if (editing) {
@@ -127,7 +130,8 @@ export default function ProductsPage() {
               <TableRow>
                 <TableHead>{t("catalog.products.company")}</TableHead>
                 <TableHead>{t("catalog.common.name")}</TableHead>
-                <TableHead>{t("catalog.products.default_grid")}</TableHead>
+                <TableHead>{t("catalog.products.default_grid_auto")}</TableHead>
+                <TableHead>{t("catalog.products.default_grid_vdi")}</TableHead>
                 <TableHead />
                 <TableHead className="w-24" />
               </TableRow>
@@ -150,7 +154,10 @@ export default function ProductsPage() {
                   </TableCell>
                   <TableCell className="font-medium">{product.name}</TableCell>
                   <TableCell className="text-muted-foreground">
-                    {product.default_grid?.name ?? "—"}
+                    {product.default_auto_grid?.name ?? "—"}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {product.default_vdi_grid?.name ?? "—"}
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">
                     {t("catalog.products.offers_count").replace("{count}", String(product.offers_count ?? 0))}
@@ -207,20 +214,29 @@ export default function ProductsPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label>{t("catalog.products.default_grid")}</Label>
-              <Select value={gridId} onValueChange={setGridId}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NONE}>{t("catalog.agencies.no_grid")}</SelectItem>
-                  {(grids ?? []).map((doc) => (
-                    <SelectItem key={doc.id} value={String(doc.id)}>
-                      {doc.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {([
+                  ["auto", autoGridId, setAutoGridId],
+                  ["vdi", vdiGridId, setVdiGridId],
+                ] as const).map(([status, value, setValue]) => (
+                  <div key={status} className="space-y-2">
+                    <Label>{t(`catalog.products.default_grid_${status}`)}</Label>
+                    <Select value={value} onValueChange={setValue}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NONE}>{t("catalog.agencies.no_grid")}</SelectItem>
+                        {(grids ?? []).map((doc) => (
+                          <SelectItem key={doc.id} value={String(doc.id)}>
+                            {doc.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ))}
+              </div>
               <p className="text-xs text-muted-foreground">{t("catalog.products.default_grid_hint")}</p>
             </div>
           </div>
