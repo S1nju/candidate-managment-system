@@ -2,36 +2,25 @@
 
 namespace Database\Seeders;
 
+use App\Modules\Users\Support\Permissions;
 use Illuminate\Database\Seeder;
-use Spatie\Permission\Models\Role;
 use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 
 class PermissionSeeder extends Seeder
 {
     public function run(): void
     {
-        // Reset cached roles and permissions
-        app()[\Spatie\Permission\PermissionRegistrar::class]->forgetCachedPermissions();
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
 
-        // create permissions
-        $permissions = [
-            'view documents',
-            'create documents',
-            'edit documents',
-            'delete documents',
-            'sign documents',
-            'reject documents',
-        ];
-
-        foreach ($permissions as $permission) {
-            Permission::firstOrCreate(['name' => $permission]);
+        foreach (Permissions::all() as $permission) {
+            Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'web']);
         }
 
-        // create roles and assign existing permissions
-        $admin = Role::where('name', 'admin')->first();
-        $admin->givePermissionTo(Permission::all());
+        Role::firstOrCreate(['name' => 'admin'])->syncPermissions(Permissions::all());
+        Role::firstOrCreate(['name' => 'worker'])->syncPermissions(Permissions::defaults());
 
-        $worker = Role::where('name', 'worker')->first();
-        $worker->givePermissionTo(['view documents', 'sign documents', 'reject documents']);
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
     }
 }

@@ -39,7 +39,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import Link from "next/link"
 import { useLanguage } from "@/context/language-context"
-import { useAuth } from "@/hooks/use-auth"
+import { PERMISSIONS, usePermissions } from "@/hooks/use-permissions"
 import { Checkbox } from "@/components/ui/checkbox"
 import { toast } from "@/hooks/use-toast"
 import { EmailEditorDialog } from "@/components/candidates/email-editor-dialog"
@@ -80,8 +80,11 @@ function candidateCompanies(c: Candidate): CompanyTag[] {
 
 export function CandidateList() {
   const { t } = useLanguage()
-  const { user: currentUser } = useAuth()
-  const isAdmin = currentUser?.roles?.some((r: any) => r.name === 'admin')
+  const { can } = usePermissions()
+  const canViewAll = can(PERMISSIONS.CANDIDATES_VIEW_ALL)
+  // Row selection only feeds the grouped e-mail invite.
+  const canSelect = can(PERMISSIONS.CANDIDATES_INVITE)
+  const canDelete = can(PERMISSIONS.CANDIDATES_DELETE)
 
   const [search, setSearch] = useState("")
   const [debouncedSearch, setDebouncedSearch] = useState("")
@@ -175,7 +178,7 @@ export function CandidateList() {
 
   return (
     <div className="space-y-4">
-      {isAdmin && (
+      {canViewAll && (
         <Tabs value={companyId} onValueChange={(val) => { setCompanyId(val); setPage(1); }}>
           <TabsList className="bg-muted/50 border h-auto flex-wrap justify-start">
             <TabsTrigger value="all">{t("candidates.list.all_companies")}</TabsTrigger>
@@ -204,7 +207,7 @@ export function CandidateList() {
               className="pl-9 h-10 bg-card"
             />
           </div>
-          {isAdmin && selectedIds.length > 0 && (
+          {canSelect && selectedIds.length > 0 && (
             <Button variant="outline" size="sm" onClick={() => setIsEmailOpen(true)} className="flex items-center gap-2">
               <Send className="h-4 w-4" />
               {t("candidates.list.email_selected").replace("{count}", selectedIds.length.toString())}
@@ -234,7 +237,7 @@ export function CandidateList() {
         <Table>
           <TableHeader className="bg-muted/50">
             <TableRow>
-              {isAdmin && (
+              {canSelect && (
                 <TableHead className="w-12">
                   <Checkbox
                     checked={selectedIds.length === candidates.length && candidates.length > 0}
@@ -254,7 +257,7 @@ export function CandidateList() {
             {isLoading ? (
               Array.from({ length: 15 }).map((_, i) => (
                 <TableRow key={i}>
-                  {isAdmin && <TableCell><Skeleton className="h-4 w-4" /></TableCell>}
+                  {canSelect && <TableCell><Skeleton className="h-4 w-4" /></TableCell>}
                   <TableCell><Skeleton className="h-5 w-40" /></TableCell>
                   <TableCell><Skeleton className="h-5 w-24" /></TableCell>
                   <TableCell><Skeleton className="h-5 w-12" /></TableCell>
@@ -266,7 +269,7 @@ export function CandidateList() {
             ) : candidates.length > 0 ? (
               candidates.map((c) => (
                 <TableRow key={c.id} className="hover:bg-muted/30 transition-colors">
-                  {isAdmin && (
+                  {canSelect && (
                     <TableCell>
                       <Checkbox
                         checked={selectedIds.includes(c.id)}
@@ -347,7 +350,7 @@ export function CandidateList() {
                           {t("candidates.list.actions.view")}
                         </Button>
                       </Link>
-                      {isAdmin && (
+                      {canDelete && (
                         <Button
                           variant="ghost"
                           size="icon"
@@ -363,7 +366,7 @@ export function CandidateList() {
               ))
             ) : (
               <TableRow>
-                <TableCell colSpan={isAdmin ? 7 : 6} className="h-24 text-center text-muted-foreground">
+                <TableCell colSpan={canSelect ? 7 : 6} className="h-24 text-center text-muted-foreground">
                   {t("candidates.list.no_results")}
                 </TableCell>
               </TableRow>

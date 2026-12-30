@@ -4,6 +4,7 @@ import Link from "next/link"
 import useSWR from "swr"
 import { catalogApi, type FormSectionsSummary, type SectionKind } from "@/services/api/catalog.api"
 import { useAuth } from "@/hooks/use-auth"
+import { PERMISSIONS, usePermissions } from "@/hooks/use-permissions"
 import { useLanguage } from "@/context/language-context"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -15,6 +16,7 @@ const ICONS: Record<SectionKind, typeof User> = { base: User, auto: Briefcase, v
 export default function QuestionnairePage() {
   useAuth({ middleware: "auth" })
   const { t } = useLanguage()
+  const canManage = usePermissions().can(PERMISSIONS.QUESTIONNAIRE_MANAGE)
 
   const { data, isLoading } = useSWR<FormSectionsSummary>("/api/form-sections", () => catalogApi.getFormSections())
 
@@ -69,12 +71,12 @@ export default function QuestionnairePage() {
                     <span className="text-sm text-muted-foreground">
                       {section.fields_count} {t("questionnaire.fields")}
                     </span>
-                    <Button asChild size="sm" variant="outline">
+                    {canManage && <Button asChild size="sm" variant="outline">
                       <Link href={`/dashboard/forms/${section.id}/edit`} className="flex items-center gap-2">
                         <Pencil className="h-4 w-4" />
                         {t("questionnaire.edit")}
                       </Link>
-                    </Button>
+                    </Button>}
                   </CardContent>
                 </Card>
               )

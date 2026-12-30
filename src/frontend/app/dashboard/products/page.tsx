@@ -5,6 +5,7 @@ import useSWR from "swr"
 import { catalogApi, type Company, type Product } from "@/services/api/catalog.api"
 import { formsApi } from "@/services/api/forms.api"
 import { useAuth } from "@/hooks/use-auth"
+import { PERMISSIONS, usePermissions } from "@/hooks/use-permissions"
 import { useToast } from "@/hooks/use-toast"
 import { useLanguage } from "@/context/language-context"
 import { Button } from "@/components/ui/button"
@@ -25,6 +26,8 @@ interface LibraryDoc {
 
 export default function ProductsPage() {
   useAuth({ middleware: "auth" })
+  const { can } = usePermissions()
+  const canManage = can(PERMISSIONS.PRODUCTS_MANAGE)
   const { toast } = useToast()
   const { t } = useLanguage()
 
@@ -106,10 +109,12 @@ export default function ProductsPage() {
           <h1 className="text-3xl font-bold tracking-tight">{t("catalog.products.title")}</h1>
           <p className="text-muted-foreground">{t("catalog.products.subtitle")}</p>
         </div>
-        <Button className="flex items-center gap-2" onClick={() => openDialog(null)}>
-          <Plus className="h-4 w-4" />
-          {t("catalog.products.add")}
-        </Button>
+        {canManage && (
+          <Button className="flex items-center gap-2" onClick={() => openDialog(null)}>
+            <Plus className="h-4 w-4" />
+            {t("catalog.products.add")}
+          </Button>
+        )}
       </div>
 
       {isLoading ? (
@@ -163,6 +168,7 @@ export default function ProductsPage() {
                     {t("catalog.products.offers_count").replace("{count}", String(product.offers_count ?? 0))}
                   </TableCell>
                   <TableCell className="text-right">
+                    {canManage && <>
                     <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={() => openDialog(product)}>
                       <Pencil className="h-4 w-4" />
                     </Button>
@@ -174,6 +180,7 @@ export default function ProductsPage() {
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
+                    </>}
                   </TableCell>
                 </TableRow>
               ))}

@@ -5,10 +5,10 @@ namespace Tests\Feature;
 use App\Models\User;
 use App\Modules\Candidates\Models\Candidate;
 use App\Modules\Forms\Models\Form;
-use Spatie\Permission\Models\Role;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Tests\TestCase;
 use Illuminate\Support\Facades\DB;
+use Spatie\Permission\Models\Role;
+use Tests\TestCase;
 
 class RoleBasedCandidateFilterTest extends TestCase
 {
@@ -17,7 +17,7 @@ class RoleBasedCandidateFilterTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        
+
         if (DB::getDriverName() === 'sqlite') {
             $this->markTestSkipped('SQLite does not support adding columns with foreign keys reliably in this environment.');
         }
@@ -29,11 +29,11 @@ class RoleBasedCandidateFilterTest extends TestCase
         $adminRole = Role::firstOrCreate(['name' => 'admin']);
         $admin->assignRole($adminRole);
 
-        $roleA = Role::create(['name' => 'Role A', 'guard_name' => 'web']);
+        $roleA = Role::create(['name' => 'Role A', 'guard_name' => 'web'])->givePermissionTo('candidates.view');
         $formA = Form::factory()->create(['role_id' => $roleA->id]);
         $candidateA = Candidate::factory()->create(['form_id' => $formA->id]);
 
-        $roleB = Role::create(['name' => 'Role B', 'guard_name' => 'web']);
+        $roleB = Role::create(['name' => 'Role B', 'guard_name' => 'web'])->givePermissionTo('candidates.view');
         $formB = Form::factory()->create(['role_id' => $roleB->id]);
         $candidateB = Candidate::factory()->create(['form_id' => $formB->id]);
 
@@ -47,12 +47,12 @@ class RoleBasedCandidateFilterTest extends TestCase
 
     public function test_worker_sees_only_assigned_form_candidates()
     {
-        $roleA = Role::create(['name' => 'Role A', 'guard_name' => 'web']);
-        $roleB = Role::create(['name' => 'Role B', 'guard_name' => 'web']);
+        $roleA = Role::create(['name' => 'Role A', 'guard_name' => 'web'])->givePermissionTo('candidates.view');
+        $roleB = Role::create(['name' => 'Role B', 'guard_name' => 'web'])->givePermissionTo('candidates.view');
 
         $workerA = User::factory()->create();
         $workerA->assignRole($roleA);
-        
+
         $formA = Form::factory()->create(['role_id' => $roleA->id]);
         $candidateA = Candidate::factory()->create(['form_id' => $formA->id]);
 
@@ -73,8 +73,8 @@ class RoleBasedCandidateFilterTest extends TestCase
 
     public function test_worker_with_multiple_roles_sees_combined_candidates()
     {
-        $roleA = Role::create(['name' => 'Role A', 'guard_name' => 'web']);
-        $roleB = Role::create(['name' => 'Role B', 'guard_name' => 'web']);
+        $roleA = Role::create(['name' => 'Role A', 'guard_name' => 'web'])->givePermissionTo('candidates.view');
+        $roleB = Role::create(['name' => 'Role B', 'guard_name' => 'web'])->givePermissionTo('candidates.view');
 
         $workerAB = User::factory()->create();
         $workerAB->assignRole($roleA);
@@ -86,7 +86,7 @@ class RoleBasedCandidateFilterTest extends TestCase
         $formB = Form::factory()->create(['role_id' => $roleB->id]);
         $candidateB = Candidate::factory()->create(['form_id' => $formB->id]);
 
-        $formC = Role::create(['name' => 'Role C', 'guard_name' => 'web']);
+        $formC = Role::create(['name' => 'Role C', 'guard_name' => 'web'])->givePermissionTo('candidates.view');
         $formC = Form::factory()->create(['role_id' => $formC->id]);
         $candidateC = Candidate::factory()->create(['form_id' => $formC->id]);
 

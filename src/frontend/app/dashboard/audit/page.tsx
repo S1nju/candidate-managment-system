@@ -5,6 +5,7 @@ import useSWR from "swr"
 import { auditApi } from "@/services/api"
 import { useLanguage } from "@/context/language-context"
 import { useAuth } from "@/hooks/use-auth"
+import { PERMISSIONS, userCan } from "@/hooks/use-permissions"
 import {
     Table,
     TableBody,
@@ -41,15 +42,15 @@ export default function AuditPage() {
     const [page, setPage] = useState(1)
     const pageSize = 15
 
-    const isAdmin = user?.roles?.some((r: any) => r.name === 'admin')
+    const canViewAudit = userCan(user, PERMISSIONS.AUDIT_VIEW)
 
     // Fetch filter options using domain API
-    const { data: filterOptions } = useSWR(isAdmin ? '/api/audit-logs/filters' : null, () =>
+    const { data: filterOptions } = useSWR(canViewAudit ? '/api/audit-logs/filters' : null, () =>
         auditApi.getAuditFilters()
     )
 
     const { data: response, error, isLoading } = useSWR(
-        isAdmin ? `/api/audit-logs?page=${page}&per_page=${pageSize}&search=${search}&action=${action}&user_id=${userId}&start_date=${startDate}&end_date=${endDate}` : null,
+        canViewAudit ? `/api/audit-logs?page=${page}&per_page=${pageSize}&search=${search}&action=${action}&user_id=${userId}&start_date=${startDate}&end_date=${endDate}` : null,
         () => auditApi.getAuditLogs({
             page,
             per_page: pageSize,
@@ -89,7 +90,7 @@ export default function AuditPage() {
         return "bg-slate-100 text-slate-800 border-slate-200 dark:bg-slate-900/30 dark:text-slate-400 dark:border-slate-700"
     }
 
-    if (user && !isAdmin) {
+    if (user && !canViewAudit) {
         return (
             <div className="flex flex-col items-center justify-center p-12 text-center">
                 <h2 className="text-2xl font-bold text-red-600">{t("audit.access_denied_title")}</h2>

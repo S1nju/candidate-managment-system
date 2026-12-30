@@ -6,6 +6,7 @@ import { catalogApi, type Agency, type Company, type OfferCell, type Product } f
 import { formsApi } from "@/services/api/forms.api"
 import { usersApi } from "@/services/api/users.api"
 import { useAuth } from "@/hooks/use-auth"
+import { PERMISSIONS, usePermissions } from "@/hooks/use-permissions"
 import { useToast } from "@/hooks/use-toast"
 import { useLanguage } from "@/context/language-context"
 import { Button } from "@/components/ui/button"
@@ -21,6 +22,8 @@ import { QRCodeCanvas } from "qrcode.react"
 import { Copy, Download, Loader2, MapPin, Plus, Save, Trash2 } from "lucide-react"
 
 const NONE = "none"
+/** Built-in roles; an agency is only ever linked to a custom (manager) role. */
+const SYSTEM_ROLES = ["admin", "worker"]
 
 interface NamedItem {
   id: number
@@ -43,6 +46,8 @@ const asList = (data: any) => (Array.isArray(data) ? data : (data?.data ?? []))
 
 export default function AgenciesPage() {
   useAuth({ middleware: "auth" })
+  const { can } = usePermissions()
+  const canManage = can(PERMISSIONS.AGENCIES_MANAGE)
   const { toast } = useToast()
   const { t } = useLanguage()
 
@@ -118,10 +123,12 @@ export default function AgenciesPage() {
           <h1 className="text-3xl font-bold tracking-tight">{t("catalog.agencies.title")}</h1>
           <p className="text-muted-foreground">{t("catalog.agencies.subtitle")}</p>
         </div>
-        <Button className="flex items-center gap-2" onClick={() => setCreateOpen(true)}>
-          <Plus className="h-4 w-4" />
-          {t("catalog.agencies.add")}
-        </Button>
+        {canManage && (
+          <Button className="flex items-center gap-2" onClick={() => setCreateOpen(true)}>
+            <Plus className="h-4 w-4" />
+            {t("catalog.agencies.add")}
+          </Button>
+        )}
       </div>
 
       {isLoading ? (
@@ -168,7 +175,7 @@ export default function AgenciesPage() {
 
           {/* Selected agency */}
           {agency ? (
-            <div className="space-y-6">
+            <fieldset disabled={!canManage} className="space-y-6">
               <AgencySettings
                 key={`settings-${agency.id}`}
                 agency={agency}
@@ -186,7 +193,7 @@ export default function AgenciesPage() {
                 onSaved={refresh}
                 onError={errorToast}
               />
-            </div>
+            </fieldset>
           ) : (
             <div className="flex justify-center p-8">
               <Loader2 className="h-6 w-6 animate-spin" />
@@ -242,7 +249,11 @@ function AgencySettings({
   const { toast } = useToast()
   const [name, setName] = useState(agency.name)
   const [status, setStatus] = useState(agency.status)
-  const [roleId, setRoleId] = useState(agency.role_id ? String(agency.role_id) : NONE)
+  const customRoles = roles.filter((role) => !SYSTEM_ROLES.includes(role.name))
+  // A legacy link to a system role is shown as "none" and cleared on save.
+  const [roleId, setRoleId] = useState(
+    agency.role_id && agency.role && !SYSTEM_ROLES.includes(agency.role.name) ? String(agency.role_id) : NONE,
+  )
   const [kyc, setKyc] = useState(agency.kyc_enabled)
   const [saving, setSaving] = useState(false)
 
@@ -357,7 +368,7 @@ function AgencySettings({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={NONE}>{t("catalog.common.none")}</SelectItem>
-                {roles.map((role) => (
+                {customRoles.map((role) => (
                   <SelectItem key={role.id} value={String(role.id)}>
                     {role.name}
                   </SelectItem>

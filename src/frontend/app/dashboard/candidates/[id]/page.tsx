@@ -22,6 +22,7 @@ import { Label } from "@/components/ui/label"
 import { format } from "date-fns"
 import { useLanguage } from "@/context/language-context"
 import { useToast } from "@/hooks/use-toast"
+import { PERMISSIONS, usePermissions } from "@/hooks/use-permissions"
 import { EmailEditorDialog } from "@/components/candidates/email-editor-dialog"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -32,6 +33,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 export default function CandidateDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { t } = useLanguage();
+  const { can } = usePermissions();
+  const canEdit = can(PERMISSIONS.CANDIDATES_EDIT);
+  const canInvite = can(PERMISSIONS.CANDIDATES_INVITE);
+  const canSign = can(PERMISSIONS.CANDIDATES_SIGN);
   const { toast } = useToast();
 
   const [isEmailOpen, setIsEmailOpen] = useState(false)
@@ -221,7 +226,7 @@ export default function CandidateDetailPage({ params }: { params: Promise<{ id: 
           {/* ACTION BUTTONS BASED ON STATUS */}
 
           {/* 1. SEND FOR SIGNATURE (Initial or Resend) */}
-          {(!isSigned && (candidate.contract_status === 'pending' || candidate.contract_status === 'pending_candidate_signature')) && (
+          {(canInvite && !isSigned && (candidate.contract_status === 'pending' || candidate.contract_status === 'pending_candidate_signature')) && (
             <Button
               variant={candidate.contract_status === 'pending' ? "default" : "outline"}
               className="text-xs h-9"
@@ -242,7 +247,7 @@ export default function CandidateDetailPage({ params }: { params: Promise<{ id: 
           )}
 
           {/* 2. ADMIN SIGN (When candidate has signed) */}
-          {(!isSigned && candidate.contract_status === 'pending_admin_signature') && (
+          {(canSign && !isSigned && candidate.contract_status === 'pending_admin_signature') && (
             <Link href={`/dashboard/candidates/${candidate.id}/sign`}>
               <Button className="bg-emerald-600 hover:bg-emerald-700 shadow-sm transition-all active:scale-95 text-xs h-9">
                 <PenToolIcon className="w-3.5 h-3.5 mr-2" />
@@ -263,14 +268,16 @@ export default function CandidateDetailPage({ params }: { params: Promise<{ id: 
 
           {/* Email Button - General */}
 
-          <Button variant="outline" className="text-xs h-9" onClick={() => setIsEmailOpen(true)}>
-            <Mail className="w-3.5 h-3.5 mr-2" />
-            {t("candidates.detail.email_btn") || "E-mail"}
-          </Button>
+          {canInvite && (
+            <Button variant="outline" className="text-xs h-9" onClick={() => setIsEmailOpen(true)}>
+              <Mail className="w-3.5 h-3.5 mr-2" />
+              {t("candidates.detail.email_btn") || "E-mail"}
+            </Button>
+          )}
 
-          <Separator orientation="vertical" className="h-6 mx-1" />
+          {canEdit && <Separator orientation="vertical" className="h-6 mx-1" />}
 
-          {!isEditing ? (
+          {!canEdit ? null : !isEditing ? (
             <Button variant="secondary" className="text-xs h-9" onClick={() => setIsEditing(true)}>
               <Edit className="w-3.5 h-3.5 mr-2" />
               {t("candidates.detail.edit_data") || "Modifier les données"}
@@ -344,7 +351,7 @@ export default function CandidateDetailPage({ params }: { params: Promise<{ id: 
               <Card className="border-none shadow-sm ring-1 ring-slate-100 dark:ring-slate-800">
                 <CardHeader className="flex flex-row items-center justify-between space-y-0">
                   <CardTitle className="text-base">{t("candidates.detail.document_history")}</CardTitle>
-                  {candidate.contract_status?.toLowerCase() !== 'rejected' && (
+                  {canEdit && candidate.contract_status?.toLowerCase() !== 'rejected' && (
                     <Button
                       variant="outline"
                       size="sm"

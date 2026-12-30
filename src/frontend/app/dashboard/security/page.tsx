@@ -5,6 +5,7 @@ import useSWR, { mutate } from "swr"
 import axios from "@/lib/axios"
 import { useLanguage } from "@/context/language-context"
 import { useAuth } from "@/hooks/use-auth"
+import { PERMISSIONS, userCan } from "@/hooks/use-permissions"
 import {
     Table,
     TableBody,
@@ -15,6 +16,7 @@ import {
 } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { PasswordInput } from "@/components/ui/password-input"
 import {
     Dialog,
     DialogContent,
@@ -67,15 +69,15 @@ export default function SecurityPage() {
     const [forceReset, setForceReset] = useState(true)
     const [isResetting, setIsResetting] = useState(false)
 
-    const isAdmin = currentUser?.roles?.some((r: any) => r.name === 'admin')
+    const canManageUsers = userCan(currentUser, PERMISSIONS.USERS_MANAGE)
 
     const { data: usersResponse, isLoading: isLoadingUsers, mutate: mutateUsers } = useSWR(
-        isAdmin ? "/api/admin/users" : null,
+        canManageUsers ? "/api/admin/users" : null,
         () => axios.get("/api/admin/users").then((res) => res.data)
     )
 
     const { data: roles } = useSWR(
-        isAdmin ? "/api/admin/roles" : null,
+        canManageUsers ? "/api/admin/roles" : null,
         () => axios.get("/api/admin/roles").then((res) => res.data)
     )
 
@@ -144,7 +146,7 @@ export default function SecurityPage() {
         }
     }
 
-    if (currentUser && !isAdmin) {
+    if (currentUser && !canManageUsers) {
         return (
             <div className="flex flex-col items-center justify-center p-12 text-center">
                 <h2 className="text-2xl font-bold text-red-600">Access Denied</h2>
@@ -262,9 +264,8 @@ export default function SecurityPage() {
                     <div className="space-y-4 py-4">
                         <div className="space-y-2">
                             <Label htmlFor="password">New Password</Label>
-                            <Input
+                            <PasswordInput
                                 id="password"
-                                type="password"
                                 value={newPassword}
                                 onChange={(e) => setNewPassword(e.target.value)}
                             />
@@ -433,9 +434,8 @@ function CreateUserDialog({ open, onOpenChange, onSuccess, roles }: any) {
                     </div>
                     <div className="grid gap-2">
                         <label htmlFor="password">Password</label>
-                        <Input
+                        <PasswordInput
                             id="password"
-                            type="password"
                             value={formData.password}
                             onChange={e => setFormData({ ...formData, password: e.target.value })}
                             required

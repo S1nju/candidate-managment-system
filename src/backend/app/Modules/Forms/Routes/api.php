@@ -18,14 +18,20 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('forms.contracts', FormContractController::class);
 
     // Email Contracts
-    Route::apiResource('email-contracts', EmailContractController::class);
-    Route::post('email-contracts/upload-template', [EmailContractController::class, 'uploadTemplate']);
-    Route::post('email-contracts/send', [EmailContractController::class, 'send']);
+    Route::middleware('permission:email_contracts.manage')->group(function () {
+        Route::apiResource('email-contracts', EmailContractController::class);
+        Route::post('email-contracts/upload-template', [EmailContractController::class, 'uploadTemplate']);
+        Route::post('email-contracts/send', [EmailContractController::class, 'send']);
+    });
 
-    // Document library (reusable PDFs, mergeable into generated contracts)
+    // Document library (reusable PDFs, mergeable into generated contracts).
+    // Listing and download stay open: grids are picked from it on catalog pages.
+    Route::get('library-documents', [LibraryDocumentController::class, 'index']);
     Route::get('library-documents/{libraryDocument}/download', [LibraryDocumentController::class, 'download']);
-    Route::put('library-documents/{libraryDocument}/elements', [LibraryDocumentController::class, 'updateElements']);
-    Route::apiResource('library-documents', LibraryDocumentController::class)->except(['show']);
+    Route::middleware('permission:library.manage')->group(function () {
+        Route::put('library-documents/{libraryDocument}/elements', [LibraryDocumentController::class, 'updateElements']);
+        Route::apiResource('library-documents', LibraryDocumentController::class)->except(['index', 'show']);
+    });
 });
 
 // Public routes - no authentication required

@@ -8,6 +8,7 @@ import { ArrowLeft, Save, X, Download, Shield, ChevronRight } from "lucide-react
 import axios from "@/lib/axios"
 import { useToast } from "@/hooks/use-toast"
 import { useAuth } from "@/hooks/use-auth"
+import { PERMISSIONS, userCan } from "@/hooks/use-permissions"
 import useSWR from "swr"
 import { CheckSquare } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -35,6 +36,8 @@ const DEFAULT_STAMP_WIDTH = 20
 
 export default function SignCandidateContractPage({ params }: { params: Promise<{ id: string }> }) {
   const { user } = useAuth({ middleware: "auth" })
+  // Without candidates.sign the page is a read-only contract viewer: no lock, no sign/reject.
+  const canSign = userCan(user, PERMISSIONS.CANDIDATES_SIGN)
   const { t } = useLanguage()
 
   const unwrappedParams = React.use(params)
@@ -159,6 +162,10 @@ export default function SignCandidateContractPage({ params }: { params: Promise<
   // STAGE 2: ACTIVATE WEBSOCKETS AND LOCKING ONLY IF READY
   useEffect(() => {
     if (!id || !user || !isReadyToLoad) return
+    if (!canSign) {
+      checkStatus()
+      return
+    }
 
     // Attempt to acquire lock immediately
     acquireLock()
@@ -208,7 +215,7 @@ export default function SignCandidateContractPage({ params }: { params: Promise<
       window.removeEventListener('beforeunload', handleBeforeUnload);
       releaseLock()
     }
-  }, [id, user?.id, isReadyToLoad])
+  }, [id, user?.id, isReadyToLoad, canSign])
 
   const [contractFile, setContractFile] = useState<string | null>(null)
   const [loadingContract, setLoadingContract] = useState(false)
@@ -569,11 +576,13 @@ export default function SignCandidateContractPage({ params }: { params: Promise<
             </Button>
           )}
 
-          <Button variant="outline" onClick={() => setShowRejectDialog(true)} type="button" className="text-red-600 hover:text-red-700">
-            <X className="mr-2 h-4 w-4" />
-            {t("candidates.sign.reject")}
-          </Button>
-          {!isContractSigned && (
+          {canSign && (
+            <Button variant="outline" onClick={() => setShowRejectDialog(true)} type="button" className="text-red-600 hover:text-red-700">
+              <X className="mr-2 h-4 w-4" />
+              {t("candidates.sign.reject")}
+            </Button>
+          )}
+          {canSign && !isContractSigned && (
             <Button onClick={handleSave} disabled={signatures.length === 0 || isSaving} className="font-bold">
               {hasNextToSign ? <ChevronRight className="mr-2 h-4 w-4" /> : <Save className="mr-2 h-4 w-4" />}
               {isSaving ? t("candidates.sign.finalizing") : hasNextToSign ? t("candidates.sign.sign_and_next") : t("candidates.sign.finalize")}

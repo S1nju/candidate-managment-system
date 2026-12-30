@@ -31,7 +31,7 @@ class PublicFormController extends Controller
     {
         // Admins can preview non-active (draft/disabled) forms with ?preview=1.
         // The route is public, so resolve the Sanctum user explicitly.
-        $isPreview = $request->boolean('preview') && $request->user('sanctum')?->hasRole('admin');
+        $isPreview = $request->boolean('preview') && $request->user('sanctum')?->can('questionnaire.manage');
 
         $form = $this->findStandaloneForm($uuid, ! $isPreview);
 

@@ -16,15 +16,15 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
 import { UserNav } from "@/components/user-nav"
-import { useAuth } from "@/hooks/use-auth"
+import { CATALOG_READ, PERMISSIONS, usePermissions } from "@/hooks/use-permissions"
 import { useLanguage } from "@/context/language-context"
 import { LanguageSwitcher } from "@/components/language-switcher"
 
 export function DashboardSidebar() {
   const pathname = usePathname()
-  const { user } = useAuth()
+  const { can, canAny } = usePermissions()
   const { t } = useLanguage()
-  const isAdmin = user?.roles?.some((r: any) => r.name === 'admin')
+  const canSeeCandidates = canAny([PERMISSIONS.CANDIDATES_VIEW, PERMISSIONS.CANDIDATES_VIEW_ALL])
 
   return (
     <Sidebar>
@@ -59,6 +59,8 @@ export function DashboardSidebar() {
           <SidebarGroupContent>
             <SidebarMenu>
 
+              {canSeeCandidates && (
+                <>
               <SidebarMenuItem>
                 <SidebarMenuButton asChild isActive={pathname.startsWith("/dashboard/candidates")}>
                   <Link href="/dashboard/candidates">
@@ -75,7 +77,9 @@ export function DashboardSidebar() {
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
-              {isAdmin && (
+                </>
+              )}
+              {can(PERMISSIONS.EMAIL_CONTRACTS_MANAGE) && (
                 <SidebarMenuItem>
                   <SidebarMenuButton asChild isActive={pathname.startsWith("/dashboard/email-contracts")}>
                     <Link href="/dashboard/email-contracts">
@@ -85,7 +89,7 @@ export function DashboardSidebar() {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               )}
-              {isAdmin && (
+              {can(PERMISSIONS.LIBRARY_MANAGE) && (
                 <SidebarMenuItem>
                   <SidebarMenuButton asChild isActive={pathname.startsWith("/dashboard/library")}>
                     <Link href="/dashboard/library">
@@ -100,7 +104,7 @@ export function DashboardSidebar() {
         </SidebarGroup>
 
         {/* Catalog Group: agencies (cities) × companies × products */}
-        {isAdmin && (
+        {canAny(CATALOG_READ) && (
           <SidebarGroup>
             <SidebarGroupLabel>{t("sidebar.catalog")}</SidebarGroupLabel>
             <SidebarGroupContent>
@@ -147,6 +151,7 @@ export function DashboardSidebar() {
           <SidebarGroupLabel>{t("sidebar.system")}</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
+              {can(PERMISSIONS.AUDIT_VIEW) && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild isActive={pathname.startsWith("/dashboard/audit")}>
                   <Link href="/dashboard/audit">
@@ -155,6 +160,7 @@ export function DashboardSidebar() {
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
+              )}
               <SidebarMenuItem>
                 <SidebarMenuButton asChild isActive={pathname.startsWith("/dashboard/wiki")}>
                   <Link href="/dashboard/wiki">
@@ -163,21 +169,13 @@ export function DashboardSidebar() {
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
-              {isAdmin && (
+              {can(PERMISSIONS.USERS_MANAGE) && (
                 <>
                   <SidebarMenuItem>
                     <SidebarMenuButton asChild isActive={pathname.startsWith("/dashboard/users")}>
                       <Link href="/dashboard/users">
                         <UsersIcon className="size-4" />
                         <span>{t("sidebar.users")}</span>
-                      </Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                  <SidebarMenuItem>
-                    <SidebarMenuButton asChild isActive={pathname.startsWith("/dashboard/admin/roles")}>
-                      <Link href="/dashboard/admin/roles">
-                        <ShieldIcon className="size-4" />
-                        <span>{t("sidebar.roles")}</span>
                       </Link>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
@@ -190,6 +188,16 @@ export function DashboardSidebar() {
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 </>
+              )}
+              {can(PERMISSIONS.ROLES_MANAGE) && (
+                <SidebarMenuItem>
+                    <SidebarMenuButton asChild isActive={pathname.startsWith("/dashboard/admin/roles")}>
+                      <Link href="/dashboard/admin/roles">
+                        <ShieldIcon className="size-4" />
+                        <span>{t("sidebar.roles")}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
               )}
             </SidebarMenu>
           </SidebarGroupContent>
