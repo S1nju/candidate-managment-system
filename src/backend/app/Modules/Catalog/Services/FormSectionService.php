@@ -194,6 +194,38 @@ class FormSectionService
             ->all();
     }
 
+    /**
+     * Supporting documents the candidate uploads in the auto / vdi section.
+     * Shared ones are repeated in both: only one status section is filled.
+     *
+     * @return array<int, array{name: string, label: string, type: string, rules: array}>
+     */
+    public function documentFields(string $kind): array
+    {
+        $file = fn (string $accept, bool $required = true) => ['required' => $required, 'accept' => $accept];
+        // "image/*" lets phones offer the camera and the photo library, and
+        // covers iPhone HEIC and Android pictures (see PublicFormController).
+        $pdfOrImage = 'image/*,.pdf';
+
+        $shared = [
+            ['name' => 'identity_document', 'label' => "Pièce d'identité (CNI, passeport ou titre de séjour) en cours de validité, en couleur", 'type' => 'file', 'rules' => $file($pdfOrImage)],
+            ['name' => 'id_photo', 'label' => 'Photo sur fond blanc', 'type' => 'file', 'rules' => $file('image/*')],
+            ['name' => 'rib', 'label' => 'RIB complet', 'type' => 'file', 'rules' => $file('.pdf')],
+        ];
+
+        return match ($kind) {
+            'vdi' => [...$shared,
+                ['name' => 'social_security_card', 'label' => 'Carte de sécurité sociale', 'type' => 'file', 'rules' => $file($pdfOrImage)],
+                ['name' => 'proof_of_address', 'label' => 'Justificatif de domicile', 'type' => 'file', 'rules' => $file($pdfOrImage)],
+            ],
+            'auto' => [...$shared,
+                ['name' => 'inpi_document', 'label' => 'Document de création INPI valide', 'type' => 'file', 'rules' => $file($pdfOrImage)],
+                ['name' => 'urssaf_vigilance', 'label' => 'Attestation de vigilance à jour (si société déjà créée)', 'type' => 'file', 'rules' => $file($pdfOrImage, required: false)],
+            ],
+            default => [],
+        };
+    }
+
     /** Default content of the core sections. */
     protected function defaults(): array
     {
@@ -229,6 +261,7 @@ class FormSectionService
                         'pattern' => '^[0-9]{14}$',
                         'pattern_message' => 'Le numéro SIRET doit comporter 14 chiffres.',
                     ])],
+                    ...$this->documentFields('auto'),
                 ],
             ],
             'vdi' => [
@@ -239,6 +272,7 @@ class FormSectionService
                         'pattern' => '^[12][0-9]{14}$',
                         'pattern_message' => 'Le numéro de sécurité sociale doit comporter 15 chiffres (clé comprise).',
                     ])],
+                    ...$this->documentFields('vdi'),
                 ],
             ],
         ];

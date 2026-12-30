@@ -118,6 +118,59 @@ class Candidate extends Model
     }
 
     /**
+     * Storage paths of every file this candidate uploaded: answers of the
+     * questionnaire sections, answers to offer sections, and the CV.
+     *
+     * @return array<int, string>
+     */
+    public function uploadedFilePaths(): array
+    {
+        $paths = array_column($this->uploadedFiles(), 'path');
+        if ($this->cv_url) {
+            $paths[] = $this->cv_url;
+        }
+
+        return array_values(array_unique($paths));
+    }
+
+    /**
+     * Files uploaded through the questionnaire and the offer sections, with
+     * the field they answer.
+     *
+     * @return array<int, array{key: string, path: string, name: ?string, label: ?string}>
+     */
+    public function uploadedFiles(): array
+    {
+        $files = [];
+        $collect = function ($value, string $key) use (&$collect, &$files) {
+            if (! is_array($value)) {
+                return;
+            }
+            if (isset($value['path']) && is_string($value['path'])) {
+                $files[$value['path']] ??= [
+                    'key' => $key,
+                    'path' => $value['path'],
+                    'name' => $value['name'] ?? null,
+                    'label' => $value['label'] ?? null,
+                ];
+
+                return;
+            }
+            foreach ($value as $childKey => $item) {
+                $collect($item, is_string($childKey) ? $childKey : $key);
+            }
+        };
+
+        $collect($this->data, 'document');
+        foreach ($this->offers as $offer) {
+            $data = $offer->pivot->data;
+            $collect(is_string($data) ? json_decode($data, true) : $data, 'document');
+        }
+
+        return array_values($files);
+    }
+
+    /**
      * Create a candidate from submitted data. Agency link flow keys:
      * "offer_ids" (picked offers) and "offer_data" (answers per offer id).
      */

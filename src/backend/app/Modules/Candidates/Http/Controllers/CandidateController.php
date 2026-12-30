@@ -312,26 +312,73 @@ class CandidateController extends Controller
         ]);
     }
 
-    public function downloadFile(Request $request)
+    /**
+     * Stream one of the candidate's uploaded documents (ID, RIB, ...). The
+     * user must be able to see the candidate, and the path must be one of
+     * that candidate's own uploads: a raw path alone never opens a file.
+     */
+    public function downloadFile(Request $request, Candidate $candidate)
     {
-        // TODO: This endpoint takes a 'path' but doesn't validate if the user can access the candidate related to that path.
-        // It's a bit loose. Ideally, download should be by Candidate ID + File Type, not raw path.
-        // For now, leaving as-is but noting it's a potential weak point if paths are guessable.
-        // The user request was specific about "go to other candidate by specifieng the link".
+        $this->ensureUserHasAccess($request->user(), $candidate);
 
-        $path = $request->query('path');
+        $path = (string) $request->query('path', '');
 
-        if (! $path) {
-            abort(400, 'No path provided');
+        if ($path === '' || ! in_array($path, $candidate->uploadedFilePaths(), true)) {
+            abort(404, 'File not found');
         }
-
-        $path = rawurldecode($path);
 
         if (! \Illuminate\Support\Facades\Storage::disk('secure')->exists($path)) {
             abort(404, 'File not found');
         }
 
         return \Illuminate\Support\Facades\Storage::disk('secure')->response($path);
+    }
+
+    /**
+     * Every document the candidate uploaded, in one ZIP named after the
+     * candidate. Each file is named after its field ("RIB complet.pdf").
+     */
+    public function downloadAllFiles(Request $request, Candidate $candidate)
+    {
+        $this->ensureUserHasAccess($request->user(), $candidate);
+
+        $disk = \Illuminate\Support\Facades\Storage::disk('secure');
+        $files = array_filter($candidate->uploadedFiles(), fn ($file) => $disk->exists($file['path']));
+
+        if ($files === []) {
+            abort(404, 'No files');
+        }
+
+        $zipPath = tempnam(sys_get_temp_dir(), 'candidate-files-');
+        $zip = new \ZipArchive;
+        $zip->open($zipPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+
+        $used = [];
+        foreach ($files as $file) {
+            $extension = pathinfo($file['name'] ?: $file['path'], PATHINFO_EXTENSION);
+            $base = $this->safeFileName($file['label'] ?: str_replace('_', ' ', $file['key']));
+            $name = $base.($extension ? '.'.strtolower($extension) : '');
+            for ($i = 2; isset($used[$name]); $i++) {
+                $name = "{$base} ({$i})".($extension ? '.'.strtolower($extension) : '');
+            }
+            $used[$name] = true;
+            $zip->addFromString($name, $disk->get($file['path']));
+        }
+        $zip->close();
+
+        $archiveName = 'Documents - '.$this->safeFileName($candidate->name ?: 'candidat '.$candidate->id).'.zip';
+
+        return response()->download($zipPath, $archiveName, ['Content-Type' => 'application/zip'])
+            ->deleteFileAfterSend();
+    }
+
+    /** Strip what file systems refuse in a file name; keep accents and spaces. */
+    private function safeFileName(string $name): string
+    {
+        $name = trim(preg_replace('/[\\\\\/:*?"<>|\x00-\x1F]+/u', ' ', $name) ?? '');
+        $name = preg_replace('/\s+/u', ' ', $name) ?? $name;
+
+        return \Illuminate\Support\Str::limit($name, 100, '') ?: 'document';
     }
 
     /**

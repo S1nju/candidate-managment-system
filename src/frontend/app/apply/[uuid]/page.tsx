@@ -21,8 +21,10 @@ import {
   CardHeader,
   CardDescription,
 } from "@/components/ui/card";
-import { Loader2, CheckCircle2, FileText, X } from "lucide-react";
+import { Loader2, CheckCircle2, FileText, Upload, X } from "lucide-react";
 import { useLanguage } from "@/context/language-context";
+import { fieldAutocomplete } from "@/lib/field-autocomplete";
+import { isPreviewableImage, prepareImageUpload } from "@/lib/image-upload";
 import { PublicPageControls } from "@/components/public-page-controls";
 import { useToast } from "@/hooks/use-toast";
 
@@ -34,6 +36,8 @@ type OfferGroup = {
   products: OfferProduct[];
 };
 
+/** Same limit as the server (PublicFormController::MAX_UPLOAD_KB). */
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 // One screen of the form. Agency links chain: personal pages, then AUTO/VDI,
 // then the offer picker, then one page per picked product that has questions.
 type Step =
@@ -179,6 +183,15 @@ export default function PublicFormPage() {
         toast({
           title: t("apply.missing_field_title").replace("{label}", field.label),
           description: t("apply.missing_field_desc"),
+          variant: "destructive",
+        });
+        return false;
+      }
+
+      if (value instanceof File && value.size > MAX_UPLOAD_BYTES) {
+        toast({
+          title: t("apply.file_too_large_title").replace("{label}", field.label),
+          description: t("apply.file_too_large_desc"),
           variant: "destructive",
         });
         return false;
@@ -531,6 +544,8 @@ function FieldInput({
           <div className="space-y-1">
             <Textarea
               id={field.name}
+              name={field.name}
+              {...fieldAutocomplete(field)}
               required={field.validation_rules?.required}
               value={values[field.name] || ""}
               onChange={(e) => {
@@ -628,122 +643,15 @@ function FieldInput({
               );
             })}
           </div>
-        ) : field.type === "file" ? (
-          <div className="space-y-3">
-            <Input
-              id={field.name}
-              type="file"
-              required={field.validation_rules?.required}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) {
-                  setValue(field.name, file);
-                }
-              }}
-              className="cursor-pointer"
-              accept={
-                field.validation_rules?.accept ||
-                (field.name.includes("photo") ||
-                field.name.includes("image")
-                  ? "image/*"
-                  : ".pdf,.doc,.docx")
-              }
-            />
-            {values[field.name] instanceof File && (
-              <div className="flex items-center gap-3 p-3 border rounded-lg bg-muted/50">
-                {values[field.name].type.startsWith("image/") ? (
-                  <div className="h-16 w-16 rounded overflow-hidden border bg-card flex-shrink-0">
-                    <img
-                      src={URL.createObjectURL(values[field.name])}
-                      alt={t("apply.preview_alt")}
-                      className="h-full w-full object-cover"
-                      onLoad={(e) =>
-                        URL.revokeObjectURL(
-                          (e.target as HTMLImageElement).src,
-                        )
-                      }
-                    />
-                  </div>
-                ) : (
-                  <div className="h-16 w-16 rounded border bg-card flex items-center justify-center flex-shrink-0">
-                    <FileText className="h-8 w-8 text-primary" />
-                  </div>
-                )}
-                <div className="flex-1 min-w-0 text-sm">
-                  <p className="font-medium truncate">
-                    {values[field.name].name}
-                  </p>
-                  <p className="text-muted-foreground">
-                    {(values[field.name].size / 1024).toFixed(1)} KB
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="text-destructive"
-                  onClick={() => setValue(field.name, null)}
-                >
-                  <X className="h-4 w-4" />
-                </Button>
-              </div>
-            )}
-          </div>
-        ) : field.type === "image" ? (
-          <div className="space-y-3">
-            <Input
-              id={field.name}
-              type="file"
-              accept="image/*"
-              required={field.validation_rules?.required}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) {
-                  setValue(field.name, file);
-                }
-              }}
-              className="cursor-pointer"
-            />
-            {values[field.name] instanceof File && (
-              <div className="flex items-center gap-3 p-3 border rounded-lg bg-muted/50">
-                {values[field.name].type.startsWith("image/") ? (
-                  <div className="h-16 w-16 rounded overflow-hidden border bg-card flex-shrink-0">
-                    <img
-                      src={URL.createObjectURL(values[field.name])}
-                      alt={t("apply.preview_alt")}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                ) : (
-                  <div className="h-16 w-16 rounded border bg-muted flex items-center justify-center flex-shrink-0">
-                    <FileText className="h-8 w-8 text-primary" />
-                  </div>
-                )}
-                <div className="flex-1 min-w-0 text-sm">
-                  <p className="font-medium truncate">
-                    {values[field.name].name}
-                  </p>
-                  <p className="text-muted-foreground">
-                    {(values[field.name].size / 1024).toFixed(1)} KB
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="text-destructive"
-                  onClick={() => setValue(field.name, null)}
-                >
-                  <X className="h-4 w-4" />
-                </Button>
-              </div>
-            )}
-          </div>
+        ) : field.type === "file" || field.type === "image" ? (
+          <FilePicker field={field} value={values[field.name]} onChange={(file) => setValue(field.name, file)} />
         ) : (
           <div className="space-y-1">
             <Input
               id={field.name}
+              name={field.name}
               type={field.type}
+              {...fieldAutocomplete(field)}
               required={field.validation_rules?.required}
               value={values[field.name] || ""}
               onChange={(e) => {
@@ -770,5 +678,118 @@ function FieldInput({
           </div>
         )}
     </>
+  );
+}
+
+/** Readable format list for an "accept" rule: "image/*,.pdf" -> "PDF, JPG, PNG, HEIC". */
+function acceptedFormats(accept: string): string {
+  const formats = accept.split(",").flatMap((token) => {
+    const value = token.trim().toLowerCase();
+    if (value === "image/*") return ["JPG", "PNG", "HEIC"];
+    if (value === "application/pdf") return ["PDF"];
+    if (value === ".jpeg") return [];
+    return value.startsWith(".") ? [value.slice(1).toUpperCase()] : [];
+  });
+  return [...new Set(formats)].sort((a, b) => (a === "PDF" ? -1 : b === "PDF" ? 1 : 0)).join(", ");
+}
+
+/**
+ * File field with our own translated button: the browser's native one
+ * ("Choose file / No file chosen") follows the browser language, not the page's.
+ */
+function FilePicker({
+  field,
+  value,
+  onChange,
+}: {
+  field: any;
+  value: unknown;
+  onChange: (file: File | null) => void;
+}) {
+  const { t } = useLanguage();
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  const file = value instanceof File ? value : null;
+  const accept: string =
+    field.type === "image"
+      ? "image/*"
+      : field.validation_rules?.accept ||
+        (field.name.includes("photo") || field.name.includes("image") ? "image/*" : ".pdf,.doc,.docx");
+  const sizeKb = file ? file.size / 1024 : 0;
+
+  return (
+    <div className="space-y-2">
+      <input
+        ref={inputRef}
+        id={field.name}
+        name={field.name}
+        type="file"
+        accept={accept}
+        className="sr-only"
+        // Only while empty, or the browser would block the form after a removal.
+        required={field.validation_rules?.required && !file}
+        onChange={async (e) => {
+          const picked = e.target.files?.[0];
+          if (picked) onChange(await prepareImageUpload(picked));
+        }}
+      />
+
+      {file ? (
+        <div className="flex items-center gap-3 p-3 border rounded-lg bg-muted/50">
+          {isPreviewableImage(file) ? (
+            <div className="h-16 w-16 rounded overflow-hidden border bg-card flex-shrink-0">
+              <img
+                src={URL.createObjectURL(file)}
+                alt={t("apply.preview_alt")}
+                className="h-full w-full object-cover"
+                onLoad={(e) => URL.revokeObjectURL((e.target as HTMLImageElement).src)}
+              />
+            </div>
+          ) : (
+            <div className="h-16 w-16 rounded border bg-card flex items-center justify-center flex-shrink-0">
+              <FileText className="h-8 w-8 text-primary" />
+            </div>
+          )}
+          <div className="flex-1 min-w-0 text-sm">
+            <p className="font-medium truncate">{file.name}</p>
+            <p className="text-muted-foreground">
+              {sizeKb >= 1024
+                ? `${(sizeKb / 1024).toFixed(1)} ${t("apply.file_unit_mb")}`
+                : `${sizeKb.toFixed(0)} ${t("apply.file_unit_kb")}`}
+            </p>
+          </div>
+          <Button type="button" variant="outline" size="sm" onClick={() => inputRef.current?.click()}>
+            {t("apply.file_replace")}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="text-destructive"
+            aria-label={t("apply.file_remove")}
+            onClick={() => {
+              onChange(null);
+              // Lets the same file be picked again.
+              if (inputRef.current) inputRef.current.value = "";
+            }}
+          >
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          className="w-full flex items-center gap-3 rounded-md border border-dashed border-input bg-transparent px-3 py-3 text-left text-sm hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors"
+        >
+          <Upload className="h-4 w-4 text-primary flex-shrink-0" />
+          <span className="font-medium">{t("apply.file_choose")}</span>
+          <span className="text-muted-foreground truncate">{t("apply.file_none")}</span>
+        </button>
+      )}
+
+      <p className="text-xs text-muted-foreground">
+        {t("apply.file_formats").replace("{formats}", acceptedFormats(accept) || t("apply.file_any_format"))}
+      </p>
+    </div>
   );
 }

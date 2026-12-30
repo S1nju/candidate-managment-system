@@ -24,6 +24,7 @@ import { useLanguage } from "@/context/language-context"
 import { useToast } from "@/hooks/use-toast"
 import { PERMISSIONS, usePermissions } from "@/hooks/use-permissions"
 import { EmailEditorDialog } from "@/components/candidates/email-editor-dialog"
+import { CandidateAttachments } from "@/components/candidates/candidate-attachments"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
@@ -526,57 +527,17 @@ export default function CandidateDetailPage({ params }: { params: Promise<{ id: 
 
           {/* RIGHT COLUMN: MEDIA & FILES */}
           <div className="space-y-6">
-            <Card className="border-none shadow-sm ring-1 ring-slate-100 dark:ring-slate-800 overflow-hidden">
-              <CardHeader className="bg-slate-50/50 dark:bg-slate-900/50 border-b dark:border-slate-800">
-                <CardTitle className="text-lg flex items-center gap-2">
-                  <FileCheck className="w-5 h-5 text-purple-500" />
-                  {t("candidates.detail.attachments")}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-0">
-                {mediaFields.length > 0 ? (
-                  <div className="flex flex-col">
-                    {mediaFields.map(([key, value]) => {
-                      const isImage = value.type?.startsWith('image/');
-                      const path = value.path;
-                      const fullPath = `${axios.defaults.baseURL}/api/candidates/files?path=${encodeURIComponent(path)}`;
-
-                      return (
-                        <div key={key} className="p-4 border-b last:border-b-0 dark:border-slate-800 group">
-                          <div className="flex items-center justify-between mb-3">
-                            <Label className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider">
-                              {key.replace(/_/g, ' ')}
-                            </Label>
-                            <div className="flex gap-2">
-
-                              <a href={fullPath} download={value.name} className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-blue-600 transition-colors">
-                                <Download className="w-3.5 h-3.5" />
-                              </a>
-                            </div>
-                          </div>
-
-                          <div className="relative aspect-video rounded-lg border bg-muted overflow-hidden flex items-center justify-center">
-                            {isImage ? (
-                              <img src={fullPath} alt={key} className="w-full h-full object-cover" />
-                            ) : (
-                              <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                                <FileText className="w-10 h-10 opacity-50" />
-                                <p className="text-[10px] font-medium max-w-[150px] truncate">{value.name}</p>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="py-20 text-center text-muted-foreground">
-                    <FileText className="w-12 h-12 mx-auto mb-3 opacity-20" />
-                    <p>{t("candidates.detail.no_attachments")}</p>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+            <CandidateAttachments
+              candidateId={candidate.id}
+              candidateName={getCandidateDisplayName(candidate)}
+              files={mediaFields.map(([key, value]) => ({
+                key,
+                path: value.path,
+                name: value.name,
+                type: value.type,
+                label: value.label || fieldDefsByName[key]?.label || key.replace(/_/g, ' '),
+              }))}
+            />
 
             <Card className="bg-blue-50/60 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/30 shadow-sm">
               <CardHeader>

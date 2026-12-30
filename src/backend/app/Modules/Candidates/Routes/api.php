@@ -15,7 +15,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::middleware('permission:candidates.view|candidates.view_all')->group(function () {
         Route::get('/candidates', [CandidateController::class, 'index']);
         Route::get('/candidates/{candidate}', [CandidateController::class, 'show'])->whereNumber('candidate');
-        Route::get('/candidates/files', [CandidateController::class, 'downloadFile']);
+        Route::get('/candidates/{candidate}/files', [CandidateController::class, 'downloadFile'])->whereNumber('candidate');
+        Route::get('/candidates/{candidate}/files/archive', [CandidateController::class, 'downloadAllFiles'])->whereNumber('candidate');
         Route::get('/candidates/{candidate}/preview-contract', [ContractController::class, 'preview']);
         Route::get('/candidates/{candidate}/signing-status', [ContractLockController::class, 'checkStatus']);
         Route::get('/contracts/{id}', [ContractController::class, 'download'])->where('id', '.*');

@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use App\Modules\Candidates\Models\Candidate;
 use App\Modules\Users\Support\Permissions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
@@ -111,4 +112,68 @@ test('an agency can only be linked to a custom role', function () {
 
     $this->putJson("/api/agencies/{$agency->id}", ['role_id' => $manager->id])->assertOk();
     expect($agency->fresh()->role_id)->toBe($manager->id);
+});
+
+test('uploaded documents only open for users who can see the candidate', function () {
+    \Illuminate\Support\Facades\Storage::fake('secure');
+    \Illuminate\Support\Facades\Storage::disk('secure')->put('form_uploads/rib-nancy.pdf', 'rib');
+    \Illuminate\Support\Facades\Storage::disk('secure')->put('form_uploads/rib-lyon.pdf', 'rib');
+
+    $nancyManager = userWithRole('Nancy', [Permissions::CANDIDATES_VIEW]);
+    $lyonManager = userWithRole('Lyon', [Permissions::CANDIDATES_VIEW]);
+    $agency = \App\Modules\Catalog\Models\Agency::create(['name' => 'Nancy', 'role_id' => Role::findByName('Nancy')->id]);
+    $lyonAgency = \App\Modules\Catalog\Models\Agency::create(['name' => 'Lyon', 'role_id' => Role::findByName('Lyon')->id]);
+
+    $candidate = Candidate::create([
+        'name' => 'Jeanne', 'email' => 'jeanne@example.com', 'contract_status' => 'pending', 'agency_id' => $agency->id,
+        'data' => ['rib' => ['path' => 'form_uploads/rib-nancy.pdf', 'name' => 'rib.pdf', 'type' => 'application/pdf']],
+    ]);
+    Candidate::create([
+        'name' => 'Paul', 'email' => 'paul@example.com', 'contract_status' => 'pending', 'agency_id' => $lyonAgency->id,
+        'data' => ['rib' => ['path' => 'form_uploads/rib-lyon.pdf', 'name' => 'rib.pdf', 'type' => 'application/pdf']],
+    ]);
+    $url = fn (string $path) => "/api/candidates/{$candidate->id}/files?path=".urlencode($path);
+
+    Sanctum::actingAs($nancyManager);
+    $this->get($url('form_uploads/rib-nancy.pdf'))->assertOk();
+    // Another candidate's file can't be reached through a candidate the user can see.
+    $this->get($url('form_uploads/rib-lyon.pdf'))->assertNotFound();
+    // The old raw-path endpoint is gone.
+    $this->get('/api/candidates/files?path='.urlencode('form_uploads/rib-lyon.pdf'))->assertClientError();
+
+    Sanctum::actingAs($lyonManager);
+    $this->get($url('form_uploads/rib-nancy.pdf'))->assertForbidden();
+});
+
+test('all documents of a candidate download as one zip, for users who can see the candidate', function () {
+    \Illuminate\Support\Facades\Storage::fake('secure');
+    \Illuminate\Support\Facades\Storage::disk('secure')->put('form_uploads/a.pdf', 'rib');
+    \Illuminate\Support\Facades\Storage::disk('secure')->put('form_uploads/b.jpg', 'id');
+
+    $nancyManager = userWithRole('Nancy', [Permissions::CANDIDATES_VIEW]);
+    $lyonManager = userWithRole('Lyon', [Permissions::CANDIDATES_VIEW]);
+    $agency = \App\Modules\Catalog\Models\Agency::create(['name' => 'Nancy', 'role_id' => Role::findByName('Nancy')->id]);
+
+    $candidate = Candidate::create([
+        'name' => 'Jeanne Dupont', 'email' => 'jeanne@example.com', 'contract_status' => 'pending', 'agency_id' => $agency->id,
+        'data' => [
+            'rib' => ['path' => 'form_uploads/a.pdf', 'name' => 'scan.PDF', 'type' => 'application/pdf', 'label' => 'RIB complet'],
+            'identity_document' => ['path' => 'form_uploads/b.jpg', 'name' => 'IMG_1.jpg', 'type' => 'image/jpeg', 'label' => "Pièce d'identité / passeport"],
+            'city' => 'Nancy',
+        ],
+    ]);
+
+    Sanctum::actingAs($nancyManager);
+    $response = $this->get("/api/candidates/{$candidate->id}/files/archive")->assertOk();
+    expect($response->headers->get('content-disposition'))->toContain('Documents - Jeanne Dupont.zip');
+
+    $zip = new ZipArchive;
+    $zip->open($response->getFile()->getPathname());
+    $names = collect(range(0, $zip->numFiles - 1))->map(fn ($i) => $zip->getNameIndex($i))->sort()->values()->all();
+    expect($names)->toBe(["Pièce d'identité passeport.jpg", 'RIB complet.pdf'])
+        ->and($zip->getFromName('RIB complet.pdf'))->toBe('rib');
+    $zip->close();
+
+    Sanctum::actingAs($lyonManager);
+    $this->get("/api/candidates/{$candidate->id}/files/archive")->assertForbidden();
 });

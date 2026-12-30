@@ -28,6 +28,9 @@ RUN docker-php-ext-install \
     zip \
     sockets
 
+# Upload limits: a candidate sends up to ~7 supporting documents of 10 MB each.
+RUN printf "upload_max_filesize=10M\npost_max_size=80M\nmax_file_uploads=20\n" > /usr/local/etc/php/conf.d/uploads.ini
+
 # Composer
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 

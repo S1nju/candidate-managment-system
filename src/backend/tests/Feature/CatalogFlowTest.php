@@ -12,12 +12,15 @@ use App\Modules\Forms\Models\FormContract;
 use App\Modules\Forms\Models\LibraryDocument;
 use App\Modules\Forms\Services\ContractGenerationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Role;
 
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    Storage::fake('secure');
     Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'web']);
 
     // PDF rendering is covered elsewhere; here we only check which contracts are produced.
@@ -113,10 +116,25 @@ test('the matrix rejects a product paired with another company', function () {
     expect(Offer::count())->toBe(0);
 });
 
+/** Supporting documents of both statuses (only those of the picked status are kept). */
+function documents(): array
+{
+    $pdf = fn (string $name) => UploadedFile::fake()->create($name, 20, 'application/pdf');
+
+    return [
+        'identity_document' => $pdf('cni.pdf'),
+        'id_photo' => UploadedFile::fake()->create('IMG_0001.HEIC', 20, 'image/heic'),
+        'rib' => $pdf('rib.pdf'),
+        'social_security_card' => $pdf('vitale.pdf'),
+        'proof_of_address' => $pdf('domicile.pdf'),
+        'inpi_document' => $pdf('inpi.pdf'),
+    ];
+}
+
 function applicant(array $overrides = []): array
 {
     return array_replace_recursive([
-        'fields' => [
+        'fields' => documents() + [
             'gender' => 'Madame', 'last_name' => 'Martin', 'first_name' => 'Jeanne',
             'dob' => '1990-04-12', 'birth_place' => 'Lyon', 'nationality' => 'Française',
             'address' => '1 rue de la Paix', 'postal_code' => '34000', 'city' => 'Montpellier',
@@ -342,4 +360,35 @@ test('recruiters only see candidates of agencies bound to their role', function 
     $recruiter->assignRole($team);
 
     expect(Candidate::visibleToRoles($recruiter->roles()->pluck('id'))->pluck('id')->all())->toBe([$mine->id]);
+});
+
+test('status documents are required, type-checked and stored with their label', function () {
+    $offer = Offer::create(['agency_id' => $this->montpellier->id, 'company_id' => $this->winback->id, 'product_id' => $this->free->id]);
+    $url = "/api/public/forms/{$this->montpellier->uuid}/submit";
+
+    // VDI: social security card and proof of address are required, not the INPI document.
+    $payload = applicant(['offer_ids' => [$offer->id]]);
+    unset($payload['fields']['proof_of_address'], $payload['fields']['inpi_document']);
+    $this->postJson($url, $payload)
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('fields.proof_of_address')
+        ->assertJsonMissingValidationErrors('fields.inpi_document');
+
+    // The RIB is a PDF only: no Word document, no picture.
+    $payload = applicant(['offer_ids' => [$offer->id]]);
+    $payload['fields']['rib'] = UploadedFile::fake()->create('rib.docx', 20, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    $this->postJson($url, $payload)->assertUnprocessable()->assertJsonValidationErrors('fields.rib');
+    $payload['fields']['rib'] = UploadedFile::fake()->create('rib.jpg', 20, 'image/jpeg');
+    $this->postJson($url, $payload)->assertUnprocessable()->assertJsonValidationErrors('fields.rib');
+
+    // AUTO: INPI required, URSSAF vigilance optional, VDI documents not asked.
+    $payload = applicant(['work_status' => 'auto', 'fields' => ['siret' => '12345678901234'], 'offer_ids' => [$offer->id]]);
+    unset($payload['fields']['social_security_card'], $payload['fields']['proof_of_address']);
+    $this->postJson($url, $payload)->assertCreated();
+
+    $data = Candidate::firstWhere('email', 'jeanne@example.com')->data;
+    expect($data)->toHaveKeys(['identity_document', 'id_photo', 'rib', 'inpi_document'])
+        ->not->toHaveKeys(['social_security_card', 'proof_of_address'])
+        ->and($data['rib']['label'])->toBe('RIB complet');
+    Storage::disk('secure')->assertExists($data['inpi_document']['path']);
 });
