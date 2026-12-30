@@ -44,6 +44,7 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { PasswordInput } from "@/components/ui/password-input"
 import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
 import { useLanguage } from "@/context/language-context"
@@ -242,7 +243,7 @@ export default function UsersPage() {
                         </div>
                         <div className="space-y-2">
                             <Label htmlFor="new-password">{t("users.create_dialog.password")}</Label>
-                            <Input id="new-password" type="password" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
+                            <PasswordInput id="new-password" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
                         </div>
                         <div className="space-y-2">
                             <Label>{t("users.create_dialog.roles")}</Label>
@@ -292,9 +293,8 @@ export default function UsersPage() {
                     <div className="space-y-4 py-4">
                         <div className="space-y-2">
                             <Label htmlFor="password">{t("users.dialog.new_password")}</Label>
-                            <Input
+                            <PasswordInput
                                 id="password"
-                                type="password"
                                 value={newPassword}
                                 onChange={(e) => setNewPassword(e.target.value)}
                             />
