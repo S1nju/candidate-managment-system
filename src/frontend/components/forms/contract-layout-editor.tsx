@@ -134,7 +134,8 @@ export function ContractLayoutEditor({ fileUrl, mappings, formFields = [], onSav
             case "admin_initials": return t("forms.contracts.editor.admin_initials")
             case "text_input": return t("forms.contracts.candidate_text_field")
             case "static_signature": return t("forms.contracts.editor.company_signature")
-            case "date": return new Date().toLocaleDateString(language === "fr" ? "fr-FR" : "en-GB")
+            // Same DD-MM-YYYY format as the generated contract.
+            case "date": return new Date().toLocaleDateString("fr-FR").replaceAll("/", "-")
         }
         if (m.source === "concat") return (m.field_names || []).map(fieldLabel).join(m.separator ?? " ")
         if (m.source === "form_field") return fieldLabel(m.field_name)

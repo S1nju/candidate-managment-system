@@ -561,15 +561,32 @@ class ContractGenerationService
             $value = $candidate->{$fieldName} ?? $candidate->{$cleanKey} ?? $candidate->{$searchKey} ?? '';
         }
 
-        if ($value instanceof \Carbon\Carbon || $value instanceof \DateTimeInterface) {
-            $value = $value->format('d-m-Y');
-        }
+        $value = $this->formatDate($value);
 
         // If it's a file object from dynamic form, we want the path for images
         if (is_array($value) && isset($value['path'])) {
             $value = $value['path'];
         } elseif (is_array($value) && isset($value['name']) && ! isset($value['path'])) {
             $value = $value['name'];
+        }
+
+        return $value;
+    }
+
+    /**
+     * Contracts print dates the French way (DD-MM-YYYY). Form date inputs and
+     * the identity check store ISO dates (YYYY-MM-DD, possibly with a time);
+     * any other value is returned unchanged.
+     */
+    protected function formatDate(mixed $value): mixed
+    {
+        if ($value instanceof \DateTimeInterface) {
+            return $value->format('d-m-Y');
+        }
+
+        if (is_string($value) && preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/', trim($value), $m)
+            && checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            return "{$m[3]}-{$m[2]}-{$m[1]}";
         }
 
         return $value;
@@ -629,15 +646,12 @@ class ContractGenerationService
                     $value = implode($separator, $parts);
                     break;
                 case 'candidate_data':
-                    $value = $candidate->{$fieldName} ?? $candidate->{$searchKey} ?? '';
-                    if ($value instanceof \Carbon\Carbon || $value instanceof \DateTimeInterface) {
-                        $value = $value->format('d-m-Y');
-                    }
+                    $value = $this->formatDate($candidate->{$fieldName} ?? $candidate->{$searchKey} ?? '');
                     break;
                 case 'didit_data':
                     // Fetch from verified data if available
                     $verifiedData = $candidate->data['verified_data'] ?? [];
-                    $value = $verifiedData[$fieldName] ?? $verifiedData[$cleanKey] ?? '[Not Verified]';
+                    $value = $this->formatDate($verifiedData[$fieldName] ?? $verifiedData[$cleanKey] ?? '[Not Verified]');
                     break;
                 case 'static_signature':
                     // Value is the direct path/URL to the signature image
