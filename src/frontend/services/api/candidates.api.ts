@@ -49,9 +49,16 @@ export const candidatesApi = {
     return response.data
   },
 
-  async downloadFile(path: string) {
-    const response = await apiClient.get("/api/candidates/files", {
+  async downloadFile(candidateId: number | string, path: string) {
+    const response = await apiClient.get(`/api/candidates/${candidateId}/files`, {
       params: { path },
+      responseType: "blob",
+    })
+    return response.data
+  },
+
+  async downloadAllFiles(candidateId: number | string) {
+    const response = await apiClient.get(`/api/candidates/${candidateId}/files/archive`, {
       responseType: "blob",
     })
     return response.data

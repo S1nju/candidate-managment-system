@@ -22,6 +22,9 @@ use Illuminate\Validation\Rule;
  */
 class PublicFormController extends Controller
 {
+    /** Default size limit of an uploaded document (10 MB). */
+    private const MAX_UPLOAD_KB = 10240;
+
     public function __construct(
         protected DiditService $diditService,
         protected FormSectionService $sections,
@@ -197,8 +200,15 @@ class PublicFormController extends Controller
             $validation = $field->validation_rules ?? [];
             $fieldRules = [! empty($validation['required']) ? 'required' : 'nullable'];
 
+            $isFile = in_array($field->type, ['file', 'image']);
+
             if (isset($validation['max'])) {
                 $fieldRules[] = 'max:'.$validation['max'];
+            } elseif ($isFile) {
+                $fieldRules[] = 'max:'.self::MAX_UPLOAD_KB;
+            }
+            if ($isFile && ($extensions = $this->acceptedExtensions($field))) {
+                $fieldRules[] = 'mimes:'.implode(',', $extensions);
             }
             if (isset($validation['min'])) {
                 $fieldRules[] = 'min:'.$validation['min'];
@@ -222,6 +232,35 @@ class PublicFormController extends Controller
 
             $rules[$key] = $fieldRules;
         }
+    }
+
+    /**
+     * File extensions allowed by a field's "accept" rule (".pdf,.jpg", "image/*"),
+     * or the image extensions for image fields. Empty = any file.
+     *
+     * @return array<int, string>
+     */
+    protected function acceptedExtensions($field): array
+    {
+        $images = ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'];
+        $accept = $field->validation_rules['accept'] ?? null;
+
+        if (! $accept) {
+            return $field->type === 'image' ? $images : [];
+        }
+
+        return collect(explode(',', strtolower($accept)))
+            ->map(fn ($token) => trim($token))
+            ->flatMap(fn ($token) => match (true) {
+                $token === 'image/*' => $images,
+                $token === 'application/pdf' => ['pdf'],
+                str_starts_with($token, '.') => [substr($token, 1)],
+                default => [],
+            })
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
     }
 
     protected function conditionsMet($field, array $raw): bool
@@ -260,6 +299,7 @@ class PublicFormController extends Controller
                     'path' => $file->store('form_uploads', 'secure'),
                     'name' => $file->getClientOriginalName(),
                     'type' => $file->getClientMimeType(),
+                    'label' => $field->label,
                 ];
             }
         }
