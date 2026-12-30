@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\Catalog\Models\Agency;
 use App\Modules\Catalog\Models\Offer;
 use App\Modules\Catalog\Models\Product;
+use App\Modules\Users\Support\Permissions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -120,7 +121,8 @@ class AgencyController extends Controller
             'name' => [$required, 'string', 'max:255', Rule::unique('agencies', 'name')->ignore($agency?->id)],
             'status' => ['sometimes', Rule::in(['active', 'inactive'])],
             'form_id' => 'nullable|integer|exists:forms,id',
-            'role_id' => 'nullable|integer|exists:roles,id',
+            // Only custom (manager) roles: admin already sees everything, worker is a generic staff role.
+            'role_id' => ['nullable', 'integer', Rule::exists('roles', 'id')->whereNotIn('name', Permissions::SYSTEM_ROLES)],
             'kyc_enabled' => 'sometimes|boolean',
         ]);
     }

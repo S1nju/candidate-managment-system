@@ -6,6 +6,7 @@ import useSWR from "swr"
 import { catalogApi, type Company, type FormSectionsSummary, type ProductSection } from "@/services/api/catalog.api"
 import { formsApi } from "@/services/api/forms.api"
 import { useAuth } from "@/hooks/use-auth"
+import { PERMISSIONS, usePermissions } from "@/hooks/use-permissions"
 import { useToast } from "@/hooks/use-toast"
 import { useLanguage } from "@/context/language-context"
 import { Button } from "@/components/ui/button"
@@ -27,6 +28,9 @@ interface FormField {
 
 export default function CompaniesPage() {
   useAuth({ middleware: "auth" })
+  const { can, canAny } = usePermissions()
+  const canManage = can(PERMISSIONS.COMPANIES_MANAGE)
+  const canEditQuestions = canAny([PERMISSIONS.QUESTIONNAIRE_MANAGE, PERMISSIONS.COMPANIES_MANAGE, PERMISSIONS.PRODUCTS_MANAGE])
   const { toast } = useToast()
   const { t } = useLanguage()
 
@@ -134,10 +138,12 @@ export default function CompaniesPage() {
           <h1 className="text-3xl font-bold tracking-tight">{t("catalog.companies.title")}</h1>
           <p className="text-muted-foreground">{t("catalog.companies.subtitle")}</p>
         </div>
-        <Button className="flex items-center gap-2" onClick={() => openDialog(null)}>
-          <Plus className="h-4 w-4" />
-          {t("catalog.companies.add")}
-        </Button>
+        {canManage && (
+          <Button className="flex items-center gap-2" onClick={() => openDialog(null)}>
+            <Plus className="h-4 w-4" />
+            {t("catalog.companies.add")}
+          </Button>
+        )}
       </div>
 
       {isLoading ? (
@@ -167,7 +173,7 @@ export default function CompaniesPage() {
                     />
                     {company.name}
                   </CardTitle>
-                  <div className="flex">
+                  {canManage && <div className="flex">
                     <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={() => openDialog(company)}>
                       <Pencil className="h-4 w-4" />
                     </Button>
@@ -179,7 +185,7 @@ export default function CompaniesPage() {
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
-                  </div>
+                  </div>}
                 </div>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -207,12 +213,14 @@ export default function CompaniesPage() {
           <h2 className="text-xl font-semibold">
             {t("catalog.companies.contracts_title").replace("{name}", selected.name)}
           </h2>
+          <fieldset disabled={!canManage} className="contents">
           <FormContractManager
             key={selected.id}
             basePath={catalogApi.companyContractsPath(selected.id)}
             fields={fields}
             hideAnnexRules
           />
+          </fieldset>
 
           <Card>
             <CardHeader>
@@ -236,7 +244,7 @@ export default function CompaniesPage() {
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={openingProduct !== null}
+                    disabled={openingProduct !== null || !canEditQuestions}
                     onClick={() => openProductQuestions(product.product_id)}
                   >
                     {openingProduct === product.product_id

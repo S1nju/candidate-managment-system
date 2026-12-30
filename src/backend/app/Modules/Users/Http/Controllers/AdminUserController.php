@@ -135,6 +135,10 @@ class AdminUserController extends Controller
      */
     public function getPermissions()
     {
-        return response()->json(\Spatie\Permission\Models\Permission::all());
+        // Grouped catalogue for the Roles page; labels are translated on the frontend.
+        return response()->json([
+            'groups' => \App\Modules\Users\Support\Permissions::groups(),
+            'defaults' => \App\Modules\Users\Support\Permissions::defaults(),
+        ]);
     }
 }

@@ -9,6 +9,7 @@ use App\Modules\Candidates\Models\Candidate;
 use App\Modules\Forms\Models\Form;
 use App\Modules\Forms\Models\GeneratedContract;
 use App\Modules\Forms\Services\ContractGenerationService;
+use App\Modules\Users\Support\Permissions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
@@ -27,7 +28,7 @@ class CandidateController extends Controller
         $user = $request->user();
 
         // Security: Non-admins only see candidates matching their roles
-        if (! $user->hasRole('admin')) {
+        if (! $user->can(Permissions::CANDIDATES_VIEW_ALL)) {
             $roleIds = $user->roles()->pluck('id');
 
             $query->visibleToRoles($roleIds);
@@ -126,7 +127,7 @@ class CandidateController extends Controller
         $user = $request->user();
         $form = Form::findOrFail($validated['form_id']);
 
-        if (! $user->hasRole('admin')) {
+        if (! $user->can(Permissions::CANDIDATES_VIEW_ALL)) {
             $hasAccess = $user->roles()->where('id', $form->role_id)->exists();
             if (! $hasAccess) {
                 abort(403, 'Unauthorized to send invites for this form.');
@@ -251,10 +252,6 @@ class CandidateController extends Controller
 
     public function destroy(Request $request, Candidate $candidate): JsonResponse
     {
-        if (! $request->user()->hasRole('admin')) {
-            abort(403, 'Only admins can delete candidates.');
-        }
-
         $this->auditService->log('candidate_deleted', $candidate, [
             'name' => $candidate->name,
             'email' => $candidate->email,
@@ -296,7 +293,7 @@ class CandidateController extends Controller
         // Or re-query with scope?
         // Re-implementing the scope check manually for safety:
         $user = $request->user();
-        if (! $user->hasRole('admin')) {
+        if (! $user->can(Permissions::CANDIDATES_VIEW_ALL)) {
             $roleIds = $user->roles()->pluck('id');
             $candidates = $candidates->filter(function ($c) use ($roleIds) {
                 return $c->isVisibleToRoles($roleIds);
@@ -342,7 +339,7 @@ class CandidateController extends Controller
      */
     private function ensureUserHasAccess($user, Candidate $candidate): void
     {
-        if ($user->hasRole('admin')) {
+        if ($user->can(Permissions::CANDIDATES_VIEW_ALL)) {
             return;
         }
 

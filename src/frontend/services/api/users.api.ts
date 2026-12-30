@@ -58,8 +58,24 @@ export const usersApi = {
       return response.data
     },
 
-    async getPermissions() {
+    /** Permission catalogue grouped by section, plus the defaults pre-ticked for a new role. */
+    async getPermissions(): Promise<{ groups: Record<string, string[]>; defaults: string[] }> {
       const response = await apiClient.get("/api/admin/permissions")
+      return response.data
+    },
+
+    async createRole(data: { name: string; permissions: string[] }) {
+      const response = await apiClient.post("/api/admin/roles", data)
+      return response.data
+    },
+
+    async updateRole(id: number | string, data: { name?: string; permissions?: string[] }) {
+      const response = await apiClient.put(`/api/admin/roles/${id}`, data)
+      return response.data
+    },
+
+    async deleteRole(id: number | string) {
+      const response = await apiClient.delete(`/api/admin/roles/${id}`)
       return response.data
     },
   },

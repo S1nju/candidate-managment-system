@@ -21,7 +21,7 @@ beforeEach(function () {
         'elements' => [['id' => 'e1', 'type' => 'signature', 'page' => 1, 'x' => 50, 'y' => 50]],
     ]);
 
-    Sanctum::actingAs(User::factory()->create());
+    Sanctum::actingAs(User::factory()->create()->givePermissionTo('library.manage'));
 });
 
 test('renaming a library document keeps its file and elements', function () {

@@ -3,9 +3,11 @@
 namespace App\Modules\Users\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Users\Support\Permissions;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Spatie\Permission\Models\Role;
-use Spatie\Permission\Models\Permission;
+use Spatie\Permission\PermissionRegistrar;
 
 class RoleController extends Controller
 {
@@ -14,7 +16,9 @@ class RoleController extends Controller
      */
     public function index()
     {
-        return response()->json(Role::with('permissions')->get());
+        return response()->json(
+            Role::with('permissions')->orderBy('name')->get()->map(fn (Role $role) => $this->withUsersCount($role))
+        );
     }
 
     /**
@@ -25,16 +29,13 @@ class RoleController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|unique:roles,name|max:255',
             'permissions' => 'array',
-            'permissions.*' => 'exists:permissions,name'
+            'permissions.*' => ['string', Rule::in(Permissions::all())],
         ]);
 
         $role = Role::create(['name' => $validated['name'], 'guard_name' => 'web']);
+        $role->syncPermissions($validated['permissions'] ?? []);
 
-        if (!empty($validated['permissions'])) {
-            $role->syncPermissions($validated['permissions']);
-        }
-
-        return response()->json($role->load('permissions'), 201);
+        return response()->json($this->present($role), 201);
     }
 
     /**
@@ -42,7 +43,7 @@ class RoleController extends Controller
      */
     public function show(Role $role)
     {
-        return response()->json($role->load('permissions'));
+        return response()->json($this->present($role));
     }
 
     /**
@@ -50,22 +51,29 @@ class RoleController extends Controller
      */
     public function update(Request $request, Role $role)
     {
-        // visual check: ensure we don't lock ourselves out if we edit 'admin' role, 
-        // but typically name change is fine.
-        
         $validated = $request->validate([
-            'name' => 'required|string|max:255|unique:roles,name,' . $role->id,
-            'permissions' => 'array',
-            'permissions.*' => 'exists:permissions,name'
+            'name' => 'sometimes|required|string|max:255|unique:roles,name,'.$role->id,
+            'permissions' => 'sometimes|array',
+            'permissions.*' => ['string', Rule::in(Permissions::all())],
         ]);
 
-        $role->update(['name' => $validated['name']]);
+        $isSystem = in_array($role->name, Permissions::SYSTEM_ROLES, true);
 
-        if (isset($validated['permissions'])) {
-            $role->syncPermissions($validated['permissions']);
+        if (isset($validated['name']) && $validated['name'] !== $role->name) {
+            if ($isSystem) {
+                return response()->json(['message' => 'System roles cannot be renamed'], 422);
+            }
+            $role->update(['name' => $validated['name']]);
         }
 
-        return response()->json($role->load('permissions'));
+        if (array_key_exists('permissions', $validated)) {
+            // Admin always keeps every permission so nobody can lock themselves out.
+            $role->syncPermissions($role->name === 'admin' ? Permissions::all() : $validated['permissions']);
+        }
+
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        return response()->json($this->present($role));
     }
 
     /**
@@ -73,7 +81,7 @@ class RoleController extends Controller
      */
     public function destroy(Role $role)
     {
-        if ($role->name === 'admin' || $role->name === 'worker') {
+        if (in_array($role->name, Permissions::SYSTEM_ROLES, true)) {
             return response()->json(['message' => 'Cannot delete system roles'], 403);
         }
 
@@ -84,5 +92,20 @@ class RoleController extends Controller
         $role->delete();
 
         return response()->json(['message' => 'Role deleted successfully']);
+    }
+
+    private function present(Role $role): Role
+    {
+        return $this->withUsersCount($role->load('permissions'));
+    }
+
+    /**
+     * withCount('users') can't be used here: under auth:sanctum the default guard is
+     * "sanctum" (no user provider), so Spatie can't resolve the users model for the
+     * subquery. Counting on the instance uses the role's own guard_name instead.
+     */
+    private function withUsersCount(Role $role): Role
+    {
+        return $role->setAttribute('users_count', $role->users()->count());
     }
 }

@@ -4,13 +4,11 @@ namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
-
 use Laravel\Sanctum\HasApiTokens;
 use Spatie\Permission\Traits\HasRoles;
-
-use Illuminate\Database\Eloquent\SoftDeletes;
 
 class User extends Authenticatable
 {
@@ -59,5 +57,31 @@ class User extends Authenticatable
     public function auditLogs(): \Illuminate\Database\Eloquent\Relations\HasMany
     {
         return $this->hasMany(\App\Modules\Audit\Models\AuditLog::class);
+    }
+
+    /**
+     * Permission names the frontend uses to show or hide actions.
+     * Admin implicitly holds every permission (see Gate::before).
+     *
+     * @return list<string>
+     */
+    public function abilityNames(): array
+    {
+        if ($this->hasRole('admin')) {
+            return \App\Modules\Users\Support\Permissions::all();
+        }
+
+        return $this->getAllPermissions()->pluck('name')->values()->all();
+    }
+
+    /**
+     * User payload returned to the SPA: roles plus resolved abilities.
+     */
+    public function toAuthPayload(): static
+    {
+        $this->load('roles');
+        $this->setAttribute('abilities', $this->abilityNames());
+
+        return $this;
     }
 }

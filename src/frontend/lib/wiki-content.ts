@@ -298,7 +298,7 @@ const fr: WikiContent = {
           title: "Créer une agence",
           steps: [
             "Cliquer sur « Nouvelle agence » et saisir la ville.",
-            "Dans « Paramètres » : statut actif, rôle qui voit les candidats, vérification d'identité (KYC).",
+            "Dans « Paramètres » : statut actif, « Visible par le rôle » (uniquement les rôles sur mesure, voir « Utilisateurs et rôles »), vérification d'identité (KYC).",
             "Copier le lien public ou télécharger le QR code pour le diffuser.",
           ],
         },
@@ -360,24 +360,49 @@ const fr: WikiContent = {
       id: "users",
       icon: "users",
       title: "Utilisateurs et rôles",
-      summary: "Comptes de l'équipe et droits d'accès.",
-      href: "/dashboard/users",
+      summary:
+        "Un rôle par agence pour ses managers : le rôle décide quelles agences ils voient (via la page Agences) et ce qu'ils peuvent faire (via les droits cochés).",
+      href: "/dashboard/admin/roles",
       blocks: [
         {
-          title: "Créer un utilisateur",
+          title: "Comment fonctionnent les rôles",
+          steps: [
+            "Un rôle sur mesure correspond à une agence, par exemple « Nancy » pour les managers de Nancy.",
+            "Ce qu'un manager voit : les candidats des agences liées à son rôle. Le lien se fait dans Agences → Paramètres → « Visible par le rôle ».",
+            "Ce qu'un manager peut faire : les droits cochés sur son rôle (modifier, inviter, signer, supprimer, catalogue…).",
+            "Les deux sont nécessaires : un rôle sans agence liée voit une liste vide, un rôle sans le droit « Voir les candidats de ses agences » ne voit rien non plus.",
+            "Un utilisateur peut avoir plusieurs rôles : il voit les agences de tous ses rôles et cumule leurs droits.",
+          ],
+        },
+        {
+          title: "Mettre en place une agence et son manager",
+          steps: [
+            "Page Rôles, « Créer un rôle » : le nommer comme l'agence (ex. « Nancy ») et garder les droits proposés, ou en cocher d'autres.",
+            "Page Agences, agence concernée, « Paramètres » : choisir ce rôle dans « Visible par le rôle », puis enregistrer.",
+            "Page Utilisateurs : créer le compte du manager (nom, e-mail, mot de passe temporaire) et lui attribuer ce rôle.",
+          ],
+        },
+        {
+          title: "Régler les droits d'un rôle",
+          steps: [
+            "Page Rôles, « Modifier » : cocher ou décocher les droits, section par section (Candidats, Documents, Catalogue, Système). Chaque section a une case « Tout cocher ».",
+            "« Voir tous les candidats (toutes agences) » lève le filtre par agence : à réserver au siège.",
+            "Les menus et boutons non autorisés disparaissent de l'interface ; le serveur les refuse aussi.",
+          ],
+        },
+        {
+          title: "Gérer les utilisateurs",
           steps: [
             "Page Utilisateurs, « Ajouter un utilisateur » : nom complet, e-mail, mot de passe temporaire et rôles.",
             "Cocher « Forcer le changement de mot de passe à la première connexion » si besoin.",
-            "Le rôle choisi dans les paramètres d'une agence détermine qui voit ses candidats.",
+            "Menu « Actions » : réinitialiser le mot de passe, supprimer ou restaurer l'utilisateur.",
           ],
         },
-        {
-          title: "Modifier un utilisateur ou un rôle",
-          steps: [
-            "Page Utilisateurs, menu « Actions » : réinitialiser le mot de passe, supprimer ou restaurer l'utilisateur.",
-            "Page Rôles : ajuster les permissions de chaque rôle.",
-          ],
-        },
+      ],
+      tips: [
+        "Les rôles admin et worker sont des rôles système : admin a tous les droits et voit tous les candidats. Ils ne peuvent être ni renommés, ni supprimés, ni liés à une agence.",
+        "Un rôle encore attribué à des utilisateurs ne peut pas être supprimé.",
+        "« Gérer les utilisateurs » et « Gérer les rôles » sont des droits sensibles : ils permettent de s'attribuer d'autres droits, voire le rôle admin.",
       ],
     },
   ],
@@ -633,7 +658,7 @@ const en: WikiContent = {
           title: "Create an agency",
           steps: [
             "Click \"New agency\" and enter the city.",
-            "In \"Settings\": active status, role that sees candidates, identity verification (KYC).",
+            "In \"Settings\": active status, \"Visible to role\" (custom roles only, see \"Users and roles\"), identity verification (KYC).",
             "Copy the public link or download the QR code to share it.",
           ],
         },
@@ -694,24 +719,49 @@ const en: WikiContent = {
       id: "users",
       icon: "users",
       title: "Users and roles",
-      summary: "Team accounts and access rights.",
-      href: "/dashboard/users",
+      summary:
+        "One role per agency for its managers: the role decides which agencies they see (via the Agencies page) and what they can do (via the ticked rights).",
+      href: "/dashboard/admin/roles",
       blocks: [
         {
-          title: "Create a user",
+          title: "How roles work",
+          steps: [
+            "A custom role matches an agency, for example \"Nancy\" for the Nancy managers.",
+            "What a manager sees: the candidates of the agencies linked to their role. The link is set in Agencies → Settings → \"Visible to role\".",
+            "What a manager can do: the rights ticked on their role (edit, invite, sign, delete, catalog…).",
+            "Both are needed: a role with no linked agency sees an empty list, and a role without \"View candidates of their agencies\" sees nothing either.",
+            "A user can have several roles: they see the agencies of all their roles and get all their rights.",
+          ],
+        },
+        {
+          title: "Set up an agency and its manager",
+          steps: [
+            "Roles page, \"Create role\": name it after the agency (e.g. \"Nancy\") and keep the suggested rights, or tick others.",
+            "Agencies page, the agency, \"Settings\": pick this role in \"Visible to role\", then save.",
+            "Users page: create the manager's account (name, email, temporary password) and give them this role.",
+          ],
+        },
+        {
+          title: "Set a role's rights",
+          steps: [
+            "Roles page, \"Edit\": tick or untick rights, section by section (Candidates, Documents, Catalog, System). Each section has a \"Select all\" box.",
+            "\"View all candidates (all agencies)\" lifts the agency filter: keep it for head office.",
+            "Menus and buttons the role has no right to disappear from the interface; the server refuses them too.",
+          ],
+        },
+        {
+          title: "Manage users",
           steps: [
             "Users page, \"Add user\": full name, email, temporary password and roles.",
             "Tick \"Force password change on first login\" if needed.",
-            "The role set in an agency's settings decides who sees its candidates.",
+            "\"Actions\" menu: reset the password, delete or restore the user.",
           ],
         },
-        {
-          title: "Edit a user or role",
-          steps: [
-            "Users page, \"Actions\" menu: reset the password, delete or restore the user.",
-            "Roles page: adjust each role's permissions.",
-          ],
-        },
+      ],
+      tips: [
+        "admin and worker are system roles: admin has every right and sees every candidate. They can't be renamed, deleted or linked to an agency.",
+        "A role still assigned to users can't be deleted.",
+        "\"Manage users\" and \"Manage roles\" are sensitive: they let a holder grant themselves other rights, even the admin role.",
       ],
     },
   ],
