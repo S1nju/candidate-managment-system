@@ -10,6 +10,7 @@ import {
     X,
     Save,
     Trash2,
+    Copy,
     PenTool,
     Plus,
     Eye,
@@ -71,6 +72,8 @@ interface PlaceholderMapping {
     field_type?: "text" | "image" | "date" | "file"
     value?: string // Static values (e.g. signature URLs)
     position?: Position
+    /** Initials repeated on every page: the copies share this id and move together. */
+    repeat_group?: string
 }
 
 interface ContractLayoutEditorProps {
@@ -86,6 +89,7 @@ interface ContractLayoutEditorProps {
 }
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
+const isInitialsField = (fieldName: string) => fieldName === "initials" || fieldName === "admin_initials"
 const round2 = (v: number) => Math.round(v * 100) / 100
 
 export function ContractLayoutEditor({ fileUrl, mappings, formFields = [], onSave, onClose, previewUrl, fontFamily, fontSize }: ContractLayoutEditorProps) {
@@ -157,10 +161,18 @@ export function ContractLayoutEditor({ fileUrl, mappings, formFields = [], onSav
         [localMappings]
     )
 
+    // Copies of repeated initials follow the box being edited (same spot on every page)
     const updatePosition = useCallback((index: number, patch: Partial<Position>) => {
-        setLocalMappings(prev => prev.map((m, i) => i === index && m.position
-            ? { ...m, position: { ...m.position, ...patch } }
-            : m))
+        setLocalMappings(prev => {
+            const group = prev[index]?.repeat_group
+            const { page: _page, ...shared } = patch
+            return prev.map((m, i) => {
+                if (!m.position) return m
+                if (i === index) return { ...m, position: { ...m.position, ...patch } }
+                if (group && m.repeat_group === group) return { ...m, position: { ...m.position, ...shared } }
+                return m
+            })
+        })
     }, [])
 
     const removeInstance = useCallback((index: number) => {
@@ -176,6 +188,31 @@ export function ContractLayoutEditor({ fileUrl, mappings, formFields = [], onSav
         setSelected(null)
     }, [])
 
+    /** Remove every copy of a repeated initials box. */
+    const removeGroup = (group: string) => {
+        setLocalMappings(prev => prev.filter(m => m.repeat_group !== group))
+        setSelected(null)
+    }
+
+    /** Put back the copies deleted by hand, at the position of the selected one. */
+    const restoreGroup = (index: number) => {
+        const source = localMappings[index]
+        const group = source?.repeat_group
+        if (!group || !source.position) return
+        const covered = new Set(localMappings.filter(m => m.repeat_group === group && m.position).map(m => m.position!.page))
+        const missing = Array.from({ length: numPages }, (_, i) => i + 1).filter(page => !covered.has(page))
+        setLocalMappings(prev => [...prev, ...missing.map(page => ({
+            ...source,
+            placeholder: `${group}_p${page}_${Date.now().toString(36)}`,
+            position: { ...source.position!, page },
+        }))])
+    }
+
+    /** This page's box gets its own position; the others keep moving together. */
+    const detachFromGroup = (index: number) => {
+        setLocalMappings(prev => prev.map((m, i) => i === index ? { ...m, repeat_group: undefined } : m))
+    }
+
     const addInstance = (template: PlaceholderMapping) => {
         const type = getFieldType(template)
         const isInitials = template.field_name === "initials" || template.field_name === "admin_initials"
@@ -184,6 +221,22 @@ export function ContractLayoutEditor({ fileUrl, mappings, formFields = [], onSav
             ? (isTextZone ? { width: 40, height: 10 } : { width: isInitials ? 10 : 20, height: isInitials ? 5 : 8 })
             : {}
         const position = { x: type === "image" ? 50 : 40, y: 50, page: pageNumber, ...defaultSize }
+
+        // Initials: one box per page, placed once and repeated automatically
+        if (isInitials && numPages > 1) {
+            const group = template.placeholder
+            const copies = Array.from({ length: numPages }, (_, i) => ({
+                ...template,
+                placeholder: `${group}_p${i + 1}`,
+                field_type: type,
+                repeat_group: group,
+                position: { ...position, page: i + 1 },
+            }))
+            setLocalMappings(prev => [...prev, ...copies])
+            setSelected(localMappings.length + pageNumber - 1)
+            toast({ title: t("forms.contracts.editor.initials_repeated").replace("{count}", String(numPages)) })
+            return
+        }
 
         // Reuse an unplaced entry of the same placeholder if there is one
         const freeIdx = localMappings.findIndex(m => m.placeholder === template.placeholder && !m.position)
@@ -444,6 +497,33 @@ export function ContractLayoutEditor({ fileUrl, mappings, formFields = [], onSav
                                 <p className="text-[11px] text-muted-foreground">
                                     {t("forms.contracts.editor.page_label").replace("{page}", String(selectedMapping.position.page))}
                                 </p>
+                                {selectedMapping.repeat_group ? (() => {
+                                    const group = selectedMapping.repeat_group
+                                    const copies = localMappings.filter(m => m.repeat_group === group && m.position).length
+                                    return (
+                                        <div className="space-y-2 rounded-md border bg-muted/40 p-2.5">
+                                            <p className="text-[11px] text-muted-foreground flex items-start gap-1.5">
+                                                <Copy className="h-3.5 w-3.5 shrink-0 mt-px" />
+                                                {t("forms.contracts.editor.initials_repeat_info")
+                                                    .replace("{count}", String(copies))
+                                                    .replace("{total}", String(numPages || copies))}
+                                            </p>
+                                            <div className="flex flex-wrap gap-1.5">
+                                                {numPages > copies && (
+                                                    <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => restoreGroup(selected!)}>
+                                                        {t("forms.contracts.editor.initials_restore")}
+                                                    </Button>
+                                                )}
+                                                <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => detachFromGroup(selected!)}>
+                                                    {t("forms.contracts.editor.initials_detach")}
+                                                </Button>
+                                                <Button variant="outline" size="sm" className="h-7 text-xs text-destructive hover:text-destructive" onClick={() => removeGroup(group)}>
+                                                    {t("forms.contracts.editor.initials_remove_all")}
+                                                </Button>
+                                            </div>
+                                        </div>
+                                    )
+                                })() : null}
                             </div>
                         ) : (
                             <p className="text-xs text-muted-foreground flex gap-2">
