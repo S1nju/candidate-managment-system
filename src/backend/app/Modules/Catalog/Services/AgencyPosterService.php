@@ -25,6 +25,17 @@ class AgencyPosterService
         return rtrim((string) config('app.frontend_url', config('app.url')), '/').'/apply/'.$agency->uuid;
     }
 
+    /**
+     * Agencies are named "Ville - Prénom(s)": the poster only shows the city,
+     * i.e. everything before the first " - " (so "Clermont-Ferrand" stays whole).
+     */
+    public function cityName(string $agencyName): string
+    {
+        $city = trim(explode(' - ', $agencyName, 2)[0]);
+
+        return $city !== '' ? $city : trim($agencyName);
+    }
+
     public function render(Agency $agency): string
     {
         $link = $this->publicLink($agency);
@@ -38,7 +49,7 @@ class AgencyPosterService
         $pdf->SetAutoPageBreak(false, 0);
         $pdf->AddPage();
 
-        $this->header($pdf, $agency->name);
+        $this->header($pdf, $this->cityName($agency->name));
         $this->qrCard($pdf, $link);
         $this->callToAction($pdf);
         $this->footer($pdf, $link);
@@ -46,7 +57,7 @@ class AgencyPosterService
         return $pdf->Output('', 'S');
     }
 
-    private function header(TCPDF $pdf, string $agencyName): void
+    private function header(TCPDF $pdf, string $city): void
     {
         $pdf->SetFillColor(...self::DARK);
         $pdf->Rect(0, 0, self::PAGE_W, 156, 'F');
@@ -66,8 +77,8 @@ class AgencyPosterService
         $pdf->SetXY(0, 36);
         $pdf->Cell(self::PAGE_W, 16, 'On recrute', 0, 1, 'C');
 
-        // Agency name: shrink long names so they stay on one line
-        $name = 'à '.$agencyName;
+        // City: shrink long names so they stay on one line
+        $name = 'à '.$city;
         $size = 40;
         $pdf->SetFont('helvetica', 'B', $size);
         while ($size > 20 && $pdf->GetStringWidth($name) > 170) {
