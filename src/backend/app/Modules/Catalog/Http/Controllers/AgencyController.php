@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Modules\Catalog\Models\Agency;
 use App\Modules\Catalog\Models\Offer;
 use App\Modules\Catalog\Models\Product;
+use App\Modules\Catalog\Services\AgencyPosterService;
 use App\Modules\Users\Support\Permissions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -34,6 +36,20 @@ class AgencyController extends Controller
     public function show(Agency $agency)
     {
         return response()->json($this->loadAgency($agency));
+    }
+
+    /**
+     * A4 recruiting poster (PDF) with the agency's QR code, generated on the
+     * fly so every agency, new ones included, always has one.
+     */
+    public function poster(Agency $agency, AgencyPosterService $posters)
+    {
+        $filename = 'affiche-agence-'.(Str::slug($agency->name) ?: $agency->id).'.pdf';
+
+        return response($posters->render($agency), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+        ]);
     }
 
     public function update(Request $request, Agency $agency)

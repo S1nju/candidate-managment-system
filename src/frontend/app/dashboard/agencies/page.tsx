@@ -19,7 +19,7 @@ import { Switch } from "@/components/ui/switch"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { QRCodeCanvas } from "qrcode.react"
-import { Copy, Download, Loader2, MapPin, Plus, Save, Trash2 } from "lucide-react"
+import { Copy, Download, FileText, Loader2, MapPin, Plus, Save, Trash2 } from "lucide-react"
 
 const NONE = "none"
 /** Built-in roles; an agency is only ever linked to a custom (manager) role. */
@@ -266,14 +266,32 @@ function AgencySettings({
 
   // Rendered at 1024px so the downloaded PNG stays sharp once printed.
   const qrId = `agency-qr-${agency.id}`
+  const slug = agency.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()
   const downloadQr = () => {
     const canvas = document.getElementById(qrId) as HTMLCanvasElement | null
     if (!canvas) return
     const link = document.createElement("a")
-    const slug = agency.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()
     link.download = `qr-agence-${slug}.png`
     link.href = canvas.toDataURL("image/png")
     link.click()
+  }
+
+  const [posterLoading, setPosterLoading] = useState(false)
+  const downloadPoster = async () => {
+    setPosterLoading(true)
+    try {
+      const blob = await catalogApi.downloadAgencyPoster(agency.id)
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement("a")
+      link.href = url
+      link.download = `affiche-agence-${slug}.pdf`
+      link.click()
+      URL.revokeObjectURL(url)
+    } catch (error) {
+      onError(error, t("catalog.agencies.poster_failed"))
+    } finally {
+      setPosterLoading(false)
+    }
   }
 
   const handleSave = async () => {
@@ -335,10 +353,16 @@ function AgencySettings({
             <div className="space-y-2">
               <p className="font-medium">{t("catalog.agencies.qr_title")}</p>
               <p className="text-sm text-muted-foreground">{t("catalog.agencies.qr_hint")}</p>
-              <Button variant="outline" size="sm" onClick={downloadQr}>
-                <Download className="h-4 w-4 mr-2" />
-                {t("catalog.agencies.qr_download")}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" onClick={downloadQr}>
+                  <Download className="h-4 w-4 mr-2" />
+                  {t("catalog.agencies.qr_download")}
+                </Button>
+                <Button variant="outline" size="sm" onClick={downloadPoster} disabled={posterLoading}>
+                  {posterLoading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <FileText className="h-4 w-4 mr-2" />}
+                  {t("catalog.agencies.poster_download")}
+                </Button>
+              </div>
             </div>
           </div>
         )}
