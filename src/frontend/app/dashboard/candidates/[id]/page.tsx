@@ -25,6 +25,7 @@ import { useToast } from "@/hooks/use-toast"
 import { PERMISSIONS, usePermissions } from "@/hooks/use-permissions"
 import { EmailEditorDialog } from "@/components/candidates/email-editor-dialog"
 import { CandidateAttachments } from "@/components/candidates/candidate-attachments"
+import { CandidateExportLine, EXPORT_DATA_KEYS } from "@/components/candidates/candidate-export-line"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
@@ -156,7 +157,8 @@ export default function CandidateDetailPage({ params }: { params: Promise<{ id: 
   orderedEntries.forEach(([key, value]) => {
     // Skip internal/meta keys if any
     const skipKeys = ['verified_data', 'rejection_reason', 'rejected_at', 'rejected_by'];
-    if (skipKeys.includes(key)) return;
+    // Export-line fields are edited on their own card
+    if (skipKeys.includes(key) || EXPORT_DATA_KEYS.includes(key)) return;
 
     const isFile = value && typeof value === 'object' && (value as any).path;
     if (isFile) {
@@ -307,6 +309,8 @@ export default function CandidateDetailPage({ params }: { params: Promise<{ id: 
 
           {/* LEFT COLUMN: TEXT DATA */}
           <div className="lg:col-span-2 space-y-6">
+            <CandidateExportLine candidate={candidate} canEdit={canEdit} onSaved={() => mutate()} />
+
             <Card className="border-none shadow-sm ring-1 ring-slate-100 dark:ring-slate-800">
               <CardHeader className="pb-4">
                 <CardTitle className="text-lg flex items-center gap-2">
