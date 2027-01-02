@@ -18,6 +18,7 @@ Route::middleware('auth:sanctum')->group(function () use ($catalogRead) {
 
     Route::middleware($catalogRead)->group(function () {
         Route::get('agencies/{agency}', [AgencyController::class, 'show']);
+        Route::get('agencies/{agency}/poster', [AgencyController::class, 'poster']);
         Route::get('companies/{company}', [CompanyController::class, 'show']);
         Route::get('companies/{company}/contracts', [CompanyContractController::class, 'index']);
         Route::get('companies/{company}/contracts/{id}', [CompanyContractController::class, 'show']);

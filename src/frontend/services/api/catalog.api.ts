@@ -154,6 +154,12 @@ export const catalogApi = {
     return response.data
   },
 
+  /** A4 recruiting poster (PDF) with the agency's QR code. */
+  async downloadAgencyPoster(id: number): Promise<Blob> {
+    const response = await apiClient.get(`/api/agencies/${id}/poster`, { responseType: "blob" })
+    return response.data
+  },
+
   async deleteAgency(id: number) {
     const response = await apiClient.delete(`/api/agencies/${id}`)
     return response.data
